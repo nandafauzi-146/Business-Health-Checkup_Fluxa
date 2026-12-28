@@ -205,7 +205,9 @@ export async function createCoreApiCharge(
 
   const data = (await response.json()) as Record<string, unknown>
 
-  if (!response.ok || data.status_code === '500' || data.status_code === '400') {
+  const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
+  const isErrorStatusCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  if (!response.ok || isErrorStatusCode) {
     return {
       ok: false,
       paymentMethod,
@@ -287,6 +289,29 @@ export async function createCoreApiCharge(
     if (!result.vaNumber && typeof data.permata_va_number === 'string') {
       result.vaNumber = data.permata_va_number
       result.vaBank = 'permata'
+    }
+    if (!result.vaNumber) {
+      return {
+        ok: false,
+        paymentMethod,
+        orderId,
+        errorMessage: typeof data.status_message === 'string'
+          ? data.status_message
+          : 'Nomor Virtual Account tidak tersedia dari Midtrans.',
+        rawData: data,
+      }
+    }
+  }
+
+  if (paymentMethod === 'qris' && !result.qrCodeUrl && !result.qrString) {
+    return {
+      ok: false,
+      paymentMethod,
+      orderId,
+      errorMessage: typeof data.status_message === 'string'
+        ? data.status_message
+        : 'Kode QRIS tidak tersedia dari Midtrans.',
+      rawData: data,
     }
   }
 
