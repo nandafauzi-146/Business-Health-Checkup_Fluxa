@@ -125,32 +125,50 @@ export async function applySubscriptionPayment(
       return { success: true }
     }
 
-    // Update subscription_payments record
-    const updatePayload: Record<string, unknown> = {
-      status,
-      gateway_transaction_id: transactionId || payment.gateway_transaction_id,
-      updated_at: new Date().toISOString(),
-    }
+    // Update subscription_payments record using atomic conditional update
     if (status === 'success') {
-      updatePayload.paid_at = paidAt || new Date().toISOString()
+      const { data: updatedPayment, error: updatePaymentErr } = await admin
+        .from('subscription_payments')
+        .update({
+          status: 'success',
+          gateway_transaction_id: transactionId || payment.gateway_transaction_id,
+          paid_at: paidAt || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+        .neq('status', 'success')
+        .select('id')
+        .maybeSingle()
+
+      if (updatePaymentErr) throw updatePaymentErr
+
+      // If no row was returned, another concurrent request already marked it success.
+      // Exit idempotently without double-extending the subscription or sending duplicate emails.
+      if (!updatedPayment) {
+        return { success: true }
+      }
+    } else {
+      const { error: updatePaymentErr } = await admin
+        .from('subscription_payments')
+        .update({
+          status,
+          gateway_transaction_id: transactionId || payment.gateway_transaction_id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+
+      if (updatePaymentErr) throw updatePaymentErr
     }
 
-    const { error: updatePaymentErr } = await admin
-      .from('subscription_payments')
-      .update(updatePayload)
-      .eq('id', payment.id)
-
-    if (updatePaymentErr) throw updatePaymentErr
-
-    // Insert into webhook events ledger if table exists
+    // Insert into webhook events ledger idempotently
     try {
       const eventHash = `${orderId}:${status}:${transactionId || ''}`
-      await admin.from('midtrans_webhook_events').insert({
+      await admin.from('midtrans_webhook_events').upsert({
         event_hash: eventHash,
         order_id: orderId,
         transaction_status: status,
         transaction_id: transactionId,
-      })
+      }, { onConflict: 'event_hash' })
     } catch {
       // Non-critical, ignore if table doesn't exist
     }
