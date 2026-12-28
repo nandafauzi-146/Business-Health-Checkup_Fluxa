@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
 import {
+  cancelMidtransTransaction,
   createCoreApiCharge,
   extractQrisDetailsFromMidtrans,
   fetchMidtransTransactionStatus,
@@ -98,7 +99,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Pembayaran tidak ditemukan.' }, { status: 404 })
     }
 
-    // 1. Direct path: if this payment record already has the QRIS string stored in snap_token:
+    // 1. Direct path: if this payment record already has the QRIS or VA payload stored in snap_token:
     if (payment.snap_token && payment.snap_token.startsWith('qris:')) {
       const rawQr = payment.snap_token.slice(5)
       const qrCodeUrl = generateQrSvgDataUrl(rawQr)
@@ -115,6 +116,25 @@ export async function GET(request: Request) {
         amount: payment.amount,
         planName: payment.plan_name,
       })
+    }
+
+    if (payment.snap_token && payment.snap_token.startsWith('va:')) {
+      const [, vaBank, ...rest] = payment.snap_token.split(':')
+      const vaNumber = rest.join(':')
+      if (vaNumber) {
+        return NextResponse.json({
+          orderId: payment.order_id,
+          status: payment.status,
+          paymentMethod: 'bank_transfer',
+          vaNumber,
+          vaBank,
+          snapToken: payment.snap_token,
+          snapUrl: payment.snap_url,
+          expiresAt: payment.expires_at,
+          amount: payment.amount,
+          planName: payment.plan_name,
+        })
+      }
     }
 
     // 2. Query Midtrans if configured
@@ -285,7 +305,7 @@ export async function POST(request: Request) {
 
     // Deduplication: check for active pending payment for the same plan
     const { data: recentPayment } = await admin.from('subscription_payments')
-      .select('id, order_id, snap_token, snap_url, expires_at, created_at, status')
+      .select('id, order_id, snap_token, snap_url, expires_at, created_at, status, gateway_transaction_id')
       .eq('owner_id', auth.user.id)
       .eq('plan_id', plan.id)
       .eq('status', 'pending')
@@ -295,7 +315,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (recentPayment) {
-      // 1. If recentPayment already has QRIS stored in snap_token:
+      // 1. Reuse if recentPayment is already charged with the exact same method (and bank)
       if (paymentMethod === 'qris' && recentPayment.snap_token?.startsWith('qris:')) {
         const rawQr = recentPayment.snap_token.slice(5)
         const qrCodeUrl = generateQrSvgDataUrl(rawQr)
@@ -312,49 +332,78 @@ export async function POST(request: Request) {
         })
       }
 
-      // 2. Try to charge using recentPayment.order_id
-      const chargeResult = await createCoreApiCharge(
-        recentPayment.order_id,
-        plan.price,
-        paymentMethod as 'qris' | 'bank_transfer',
-        customerName,
-        customerEmail,
-        `Fluxa ${plan.name}`,
-        paymentMethod === 'bank_transfer' ? (bank as SupportedBank) : undefined,
-        config,
-        customerPhone,
-      )
+      if (paymentMethod === 'bank_transfer' && recentPayment.snap_token?.startsWith(`va:${bank}:`)) {
+        const vaNumber = recentPayment.snap_token.slice(`va:${bank}:`.length)
+        if (vaNumber) {
+          return NextResponse.json({
+            orderId: recentPayment.order_id,
+            paymentMethod: 'bank_transfer',
+            vaNumber,
+            vaBank: bank,
+            expiresAt: recentPayment.expires_at,
+            snapToken: recentPayment.snap_token,
+            snapUrl: recentPayment.snap_url,
+            reused: true,
+          })
+        }
+      }
 
-      if (chargeResult.ok) {
-        const qrCodeUrl = chargeResult.qrCodeUrl || (chargeResult.qrString ? generateQrSvgDataUrl(chargeResult.qrString) : undefined)
+      const alreadyCharged = Boolean(recentPayment.snap_token || recentPayment.gateway_transaction_id)
 
-        // Store QRIS payload in snap_token so subsequent page loads or reloads render immediately!
-        if (paymentMethod === 'qris' && chargeResult.qrString) {
+      // 2. If not yet charged, attempt charging recentPayment.order_id directly
+      if (!alreadyCharged) {
+        const chargeResult = await createCoreApiCharge(
+          recentPayment.order_id,
+          plan.price,
+          paymentMethod as 'qris' | 'bank_transfer',
+          customerName,
+          customerEmail,
+          `Fluxa ${plan.name}`,
+          paymentMethod === 'bank_transfer' ? (bank as SupportedBank) : undefined,
+          config,
+          customerPhone,
+        )
+
+        if (chargeResult.ok) {
+          const qrCodeUrl = chargeResult.qrCodeUrl || (chargeResult.qrString ? generateQrSvgDataUrl(chargeResult.qrString) : undefined)
+          const storedToken =
+            paymentMethod === 'qris' && chargeResult.qrString
+              ? `qris:${chargeResult.qrString}`
+              : paymentMethod === 'bank_transfer' && chargeResult.vaNumber
+                ? `va:${chargeResult.vaBank || bank}:${chargeResult.vaNumber}`
+                : recentPayment.snap_token
+
           await admin.from('subscription_payments').update({
             gateway_transaction_id: (chargeResult.rawData?.transaction_id as string) || null,
-            snap_token: `qris:${chargeResult.qrString}`,
+            snap_token: storedToken,
             snap_url: chargeResult.paymentUrl || recentPayment.snap_url,
             updated_at: new Date().toISOString(),
           }).eq('id', recentPayment.id)
-        }
 
-        return NextResponse.json({
-          orderId: recentPayment.order_id,
-          paymentMethod: chargeResult.paymentMethod,
-          qrCodeUrl,
-          qrString: chargeResult.qrString,
-          paymentUrl: chargeResult.paymentUrl || recentPayment.snap_url,
-          vaNumber: chargeResult.vaNumber,
-          vaBank: chargeResult.vaBank,
-          expiryTime: chargeResult.expiryTime,
-          expiresAt: recentPayment.expires_at,
-          snapToken: chargeResult.qrString ? `qris:${chargeResult.qrString}` : recentPayment.snap_token,
-          snapUrl: chargeResult.paymentUrl || recentPayment.snap_url,
-          reused: true,
-        })
+          return NextResponse.json({
+            orderId: recentPayment.order_id,
+            paymentMethod: chargeResult.paymentMethod,
+            qrCodeUrl,
+            qrString: chargeResult.qrString,
+            paymentUrl: chargeResult.paymentUrl || recentPayment.snap_url,
+            vaNumber: chargeResult.vaNumber,
+            vaBank: chargeResult.vaBank,
+            expiryTime: chargeResult.expiryTime,
+            expiresAt: recentPayment.expires_at,
+            snapToken: storedToken,
+            snapUrl: chargeResult.paymentUrl || recentPayment.snap_url,
+            reused: true,
+          })
+        }
       }
-      // If charging existing order_id failed (e.g. Midtrans says order_id already used in Snap),
-      // fall through and create a fresh order ID!
+
+      // 3. Method/bank changed or old order_id cannot be reused on Midtrans:
+      // Cancel the previous pending order before creating a fresh order ID for the new method.
+      await cancelMidtransTransaction(recentPayment.order_id, config).catch(() => {})
+      await admin.from('subscription_payments')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', recentPayment.id)
+        .eq('status', 'pending')
     }
 
     // Create a fresh order
@@ -402,15 +451,20 @@ export async function POST(request: Request) {
 
     const qrCodeUrl = chargeResult.qrCodeUrl || (chargeResult.qrString ? generateQrSvgDataUrl(chargeResult.qrString) : undefined)
 
-    // Store QRIS payload in snap_token
-    if (paymentMethod === 'qris' && chargeResult.qrString) {
-      await admin.from('subscription_payments').update({
-        gateway_transaction_id: (chargeResult.rawData?.transaction_id as string) || null,
-        snap_token: `qris:${chargeResult.qrString}`,
-        snap_url: chargeResult.paymentUrl || null,
-        updated_at: new Date().toISOString(),
-      }).eq('id', payment.id)
-    }
+    // Store QRIS or VA payload in snap_token so reloads & method switches stay consistent
+    const storedToken =
+      paymentMethod === 'qris' && chargeResult.qrString
+        ? `qris:${chargeResult.qrString}`
+        : paymentMethod === 'bank_transfer' && chargeResult.vaNumber
+          ? `va:${chargeResult.vaBank || bank}:${chargeResult.vaNumber}`
+          : undefined
+
+    await admin.from('subscription_payments').update({
+      gateway_transaction_id: (chargeResult.rawData?.transaction_id as string) || null,
+      ...(storedToken ? { snap_token: storedToken } : {}),
+      ...(chargeResult.paymentUrl ? { snap_url: chargeResult.paymentUrl } : {}),
+      updated_at: new Date().toISOString(),
+    }).eq('id', payment.id)
 
     // Audit log
     try {
@@ -442,7 +496,7 @@ export async function POST(request: Request) {
       vaBank: chargeResult.vaBank,
       expiryTime: chargeResult.expiryTime,
       expiresAt,
-      snapToken: chargeResult.qrString ? `qris:${chargeResult.qrString}` : undefined,
+      snapToken: storedToken,
       snapUrl: chargeResult.paymentUrl,
     }, { status: 201 })
   } catch (error) {
