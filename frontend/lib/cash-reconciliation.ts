@@ -38,11 +38,20 @@ export interface ShiftReconciliationSummary {
   difference: number | null
 }
 
+function getJakartaDateString(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
 /**
  * Hitung rekonsiliasi kas berdasarkan formula resmi audit
  */
 export function calculateExpectedCash(initialCash: number, cashSales: number, cashExpenses: number): number {
-  return Math.max(0, initialCash + cashSales - cashExpenses)
+  return initialCash + cashSales - cashExpenses
 }
 
 export function calculateDifference(finalCash: number, expectedCash: number): number {
@@ -136,6 +145,8 @@ export async function fetchShiftExpenses(
           expense_date,
           created_at,
           category_id,
+          status,
+          cash_impact,
           created_by,
           expense_categories (name),
           profiles:created_by (full_name)
@@ -157,12 +168,13 @@ export async function fetchShiftExpenses(
           created_at: e.created_at,
           category_id: e.category_id,
           category_name: e.expense_categories?.name || 'Operasional',
-          status: 'approved' as const,
-          cash_impact: true,
+          status: e.status || ('approved' as const),
+          cash_impact: e.cash_impact ?? true,
           created_by: e.created_by,
           creator_name: e.profiles?.full_name || 'Kasir',
         }))
-        const total = formatted.reduce((acc, curr) => acc + curr.amount, 0)
+        const validExpenses = formatted.filter(e => e.cash_impact !== false && e.status !== 'rejected')
+        const total = validExpenses.reduce((acc, curr) => acc + curr.amount, 0)
         return { expenses: formatted, totalExpense: total }
       }
     }
@@ -243,11 +255,12 @@ export async function submitCashierExpense(
     }
 
     // 3. Fallback: insert langsung ke tabel expenses
+    const todayWib = getJakartaDateString()
     const insertPayload: any = {
       category_id: validCategoryId,
       amount,
       description: description.trim(),
-      expense_date: new Date().toISOString().split('T')[0],
+      expense_date: todayWib,
       created_by: validUserId || (await supabase.auth.getUser()).data.user?.id,
       receipt_url: receiptUrl || null,
     }
@@ -274,7 +287,7 @@ export async function submitCashierExpense(
         category_id: validCategoryId,
         amount,
         description: `[Shift Operasional] ${description.trim()}`,
-        expense_date: new Date().toISOString().split('T')[0],
+        expense_date: todayWib,
         created_by: validUserId || (await supabase.auth.getUser()).data.user?.id,
       }
       const { data: basicInserted, error: basicErr } = await supabase

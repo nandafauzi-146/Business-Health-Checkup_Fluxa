@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import AuditLogClient, { type AuditLogItem } from '@/components/owner/AuditLogClient'
+import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
 import { createClient } from '@/lib/supabase/server'
 
 export const metadata = { title: 'Fluxa | Aktivitas Usaha' }
@@ -33,6 +34,12 @@ export default async function OwnerAuditPage() {
   if (profileError) throw new Error('Profil Owner belum dapat diverifikasi.')
   if (profile?.role !== 'owner' || profile.approval_status !== 'approved') {
     redirect('/login')
+  }
+
+  const { data: ownerHasAccess, error: accessError } = await supabase.rpc('is_owner')
+  if (accessError) throw new Error('Status subscription belum dapat diperiksa.')
+  if (!ownerHasAccess) {
+    redirect('/owner/langganan')
   }
 
   const businessId = profile.business_id
@@ -99,18 +106,20 @@ export default async function OwnerAuditPage() {
     .filter((row) => row.user_role !== null)
 
   return (
-    <div className="app-layout" data-role="owner">
-      <Sidebar role="owner" userName={profile.full_name || 'Owner'} />
-      <div className="main-area">
-        <Topbar title="Aktivitas Usaha" role="owner" />
-        <div className="content-area">
-          <AuditLogClient
-            initialLogs={logs}
-            businessName={business?.name ?? undefined}
-            generatedBy={profile.full_name}
-          />
+    <UserScopedSWRProvider userId={user.id}>
+      <div className="app-layout" data-role="owner">
+        <Sidebar role="owner" userName={profile.full_name || 'Owner'} />
+        <div className="main-area">
+          <Topbar title="Aktivitas Usaha" role="owner" />
+          <div className="content-area">
+            <AuditLogClient
+              initialLogs={logs}
+              businessName={business?.name ?? undefined}
+              generatedBy={profile.full_name}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </UserScopedSWRProvider>
   )
 }

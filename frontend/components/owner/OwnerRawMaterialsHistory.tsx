@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   Boxes,
   AlertTriangle,
@@ -114,13 +114,27 @@ export default function OwnerRawMaterialsHistoryClient({
   // Recipe detail modal (Read-only)
   const [recipeModalMaterial, setRecipeModalMaterial] = useState<OwnerRawMaterialItem | null>(null)
 
+  useEffect(() => {
+    if (!recipeModalMaterial) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRecipeModalMaterial(null)
+    }
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [recipeModalMaterial])
+
   // Summary Metrics
   const totalMaterials = materials.length
   const rawSpicesCount = materials.filter(m => m.material_type === 'raw').length
   const semiFinishedCount = materials.filter(m => m.material_type === 'semi_finished').length
   const lowStockMaterials = materials.filter(m => m.stock <= m.min_stock)
-  const outOfStockCount = materials.filter(m => m.stock === 0).length
-  const totalValuation = materials.reduce((acc, m) => acc + (m.stock * m.cost_per_unit), 0)
+  const outOfStockCount = materials.filter(m => m.stock <= 0).length
+  const totalValuation = materials.reduce((acc, m) => acc + (Math.max(0, m.stock) * m.cost_per_unit), 0)
 
   // Filtered movements
   const filteredMovements = useMemo(() => {
@@ -773,16 +787,24 @@ export default function OwnerRawMaterialsHistoryClient({
 
       {/* Modal Detail Komposisi Bumbu Olahan (Read-only) */}
       {recipeModalMaterial && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 2147483000,
-          padding: 16
-        }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recipe-modal-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setRecipeModalMaterial(null)
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2147483000,
+            padding: 16
+          }}
+        >
           <div style={{
             background: 'var(--panel)',
             border: '1px solid var(--line)',
@@ -797,7 +819,7 @@ export default function OwnerRawMaterialsHistoryClient({
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                <h3 id="recipe-modal-title" style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
                   Komposisi Resep: {recipeModalMaterial.name}
                 </h3>
                 <p style={{ fontSize: 12, color: 'var(--mute)', margin: '4px 0 0' }}>

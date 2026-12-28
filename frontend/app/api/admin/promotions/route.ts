@@ -94,17 +94,25 @@ export async function POST(req: Request) {
       description = ''
     } = body
 
-    if (!code || !name || !type || value === undefined) {
-      return NextResponse.json({ error: 'Kode, nama promo, tipe, dan nilai diskon wajib diisi.' }, { status: 400 })
+    if (typeof code !== 'string' || typeof name !== 'string' || !code.trim() || !name.trim() || !['percentage', 'fixed'].includes(String(type)) || value === undefined) {
+      return NextResponse.json({ error: 'Kode, nama promo, tipe (percentage/fixed), dan nilai diskon wajib diisi.' }, { status: 400 })
     }
 
     const cleanCode = code.trim().toUpperCase()
-    const numValue = parseInt(value)
-    const numMin = parseInt(min_purchase) || 0
-    const numMax = max_discount ? parseInt(max_discount) : null
+    const numValue = Number(value)
+    const numMin = min_purchase === '' || min_purchase === null || min_purchase === undefined ? 0 : Number(min_purchase)
+    const numMax = max_discount === '' || max_discount === null || max_discount === undefined ? null : Number(max_discount)
 
-    if (numValue <= 0) {
-      return NextResponse.json({ error: 'Nilai diskon harus lebih besar dari 0.' }, { status: 400 })
+    if (!Number.isInteger(numValue) || numValue <= 0) {
+      return NextResponse.json({ error: 'Nilai diskon harus berupa bilangan bulat lebih besar dari 0.' }, { status: 400 })
+    }
+
+    if (!Number.isInteger(numMin) || numMin < 0) {
+      return NextResponse.json({ error: 'Minimum belanja harus bilangan bulat 0 atau lebih.' }, { status: 400 })
+    }
+
+    if (numMax !== null && (!Number.isInteger(numMax) || numMax < 0)) {
+      return NextResponse.json({ error: 'Maksimum diskon harus bilangan bulat 0 atau lebih.' }, { status: 400 })
     }
 
     if (type === 'percentage' && numValue > 100) {
@@ -202,18 +210,32 @@ export async function PATCH(req: Request) {
     if (updates.type !== undefined && !['percentage', 'fixed'].includes(String(updates.type))) {
       return NextResponse.json({ error: 'Tipe promo tidak valid.' }, { status: 400 })
     }
-    if (updates.value !== undefined && updates.type === 'percentage' && Number(updates.value) > 100) {
-      return NextResponse.json({ error: 'Diskon persentase tidak boleh melebihi 100%.' }, { status: 400 })
-    }
     if (updates.is_active !== undefined && typeof updates.is_active !== 'boolean') {
       return NextResponse.json({ error: 'Status aktif promo tidak valid.' }, { status: 400 })
     }
     if (updates.description !== undefined && updates.description !== null && typeof updates.description !== 'string') {
       return NextResponse.json({ error: 'Deskripsi promo tidak valid.' }, { status: 400 })
     }
-    updates.updated_at = new Date().toISOString()
 
     const adminClient = getAdminClient() || supabase
+    const { data: existingPromo } = await adminClient
+      .from('promotions')
+      .select('id, type, value')
+      .eq('id', id)
+      .eq('business_id', profile.business_id)
+      .maybeSingle()
+    if (!existingPromo) {
+      return NextResponse.json({ error: 'Promo tidak ditemukan.' }, { status: 404 })
+    }
+
+    const effectiveType = (updates.type ?? existingPromo.type) as string
+    const effectiveValue = Number(updates.value ?? existingPromo.value)
+    if (effectiveType === 'percentage' && effectiveValue > 100) {
+      return NextResponse.json({ error: 'Diskon persentase tidak boleh melebihi 100%.' }, { status: 400 })
+    }
+
+    updates.updated_at = new Date().toISOString()
+
     const { data: updatedPromo, error: updateError } = await adminClient
       .from('promotions')
       .update(updates)

@@ -8,6 +8,8 @@ export interface RefundRequest {
   sale_id: string
   status: 'pending' | 'approved' | 'rejected'
   reason: string
+  reject_note?: string | null
+  reviewed_at?: string | null
   created_at: string
   sale: {
     invoice_number: string
@@ -35,9 +37,14 @@ async function fetchRefundRequests(url: string): Promise<RefundRequestsResponse>
     }
   }
 
-  const result = await response.json() as RefundRequestsResponse & { error?: string }
-  if (!response.ok || !Array.isArray(result.requests)) {
-    throw new Error(result.error || 'Pengajuan refund belum dapat dimuat.')
+  let result: (RefundRequestsResponse & { error?: string }) | null = null
+  try {
+    result = await response.json() as RefundRequestsResponse & { error?: string }
+  } catch {
+    result = null
+  }
+  if (!response.ok || !result || !Array.isArray(result.requests)) {
+    throw new Error(result?.error || 'Pengajuan refund belum dapat dimuat.')
   }
   return result
 }

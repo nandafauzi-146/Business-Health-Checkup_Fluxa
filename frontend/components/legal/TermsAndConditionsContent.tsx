@@ -4,7 +4,7 @@ export default function TermsAndConditionsContent() {
   return (
     <article className="terms-content" style={{ color: 'inherit', lineHeight: 1.7, fontSize: '14px' }}>
       <p style={{ marginBottom: '16px', color: '#64748b', fontSize: '13px' }}>
-        <strong>Terakhir diperbarui:</strong> 27 Oktober 2026
+        <strong>Terakhir diperbarui:</strong> 15 April 2026
       </p>
 
       <p style={{ marginBottom: '16px' }}>
@@ -89,7 +89,7 @@ export default function TermsAndConditionsContent() {
             Aktivasi paket langganan yang dibayar melalui Midtrans diproses secara instan dan otomatis begitu verifikasi pembayaran berhasil.
           </li>
           <li style={{ marginBottom: '6px' }}>
-            Biaya langganan yang telah dibayarkan bersifat <em>non-refundable</em> (tidak dapat dikembalikan), kecuali apabila terjadi kegagalan teknis sistem pembayaran ganda (*double charge*) yang terbukti secara verifikasi data server.
+            Biaya langganan yang telah dibayarkan bersifat <em>non-refundable</em> (tidak dapat dikembalikan), kecuali apabila terjadi kegagalan teknis sistem pembayaran ganda (<em>double charge</em>) yang terbukti secara verifikasi data server.
           </li>
         </ul>
       </section>

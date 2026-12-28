@@ -58,7 +58,7 @@ export default async function OwnerDashboardPage() {
       .eq('is_low_stock', true),
     supabase
       .from('supplier_payables')
-      .select('remaining_amount')
+      .select('total_amount, paid_amount, type')
       .in('status', ['unpaid', 'partial']),
     supabase
       .from('sales')
@@ -67,7 +67,7 @@ export default async function OwnerDashboardPage() {
       .gte('created_at', sevenDayStart),
   ])
 
-  if (monthlySummaryResult.error || dailySalesResult.error || checkupsResult.error || lowStockResult.error || completedSalesResult.error) {
+  if (monthlySummaryResult.error || dailySalesResult.error || checkupsResult.error || lowStockResult.error || supplierPayablesResult.error || completedSalesResult.error) {
     throw new Error('Data dashboard belum dapat dimuat. Silakan muat ulang halaman.')
   }
 
@@ -110,7 +110,11 @@ export default async function OwnerDashboardPage() {
 
   const monthlySummary = monthlySummaryResult.data
   const dailySales = dailySalesResult.data
-  const totalPendingPayables = (supplierPayablesResult.data ?? []).reduce((sum, item: any) => sum + (item.remaining_amount || 0), 0)
+  const totalPendingPayables = (supplierPayablesResult.data ?? []).reduce((sum, item: any) => {
+    if (item.type === 'receivable') return sum
+    const remaining = Math.max(0, Number(item.total_amount || 0) - Number(item.paid_amount || 0))
+    return sum + remaining
+  }, 0)
   const productsById = new Map(products.map((product) => [product.id, product]))
   const categoriesById = new Map(categoryResults.flatMap((result) => result.data ?? []).map((category) => [category.id, category.name]))
   const productTotals = new Map<string, { name: string; quantity: number; revenue: number }>()

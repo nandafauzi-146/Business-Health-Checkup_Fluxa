@@ -197,14 +197,27 @@ export default function DebtReceivablesClient({
     }
     setCatSaving(true)
     try {
-      const { error } = await supabase
-        .from('debt_categories')
-        .update({ name })
-        .eq('id', id)
-      if (error) throw error
-      setCategories(prev =>
-        prev.map(c => c.id === id ? { ...c, name } : c).sort((a, b) => a.name.localeCompare(b.name))
-      )
+      if (id.startsWith('default-')) {
+        const { data: { user } } = await supabase.auth.getUser()
+        const { data: inserted, error } = await supabase
+          .from('debt_categories')
+          .insert({ name, created_by: user?.id })
+          .select('id, name')
+          .single()
+        if (error) throw error
+        setCategories(prev =>
+          prev.map(c => c.id === id ? inserted : c).sort((a, b) => a.name.localeCompare(b.name))
+        )
+      } else {
+        const { error } = await supabase
+          .from('debt_categories')
+          .update({ name })
+          .eq('id', id)
+        if (error) throw error
+        setCategories(prev =>
+          prev.map(c => c.id === id ? { ...c, name } : c).sort((a, b) => a.name.localeCompare(b.name))
+        )
+      }
       setEditingCatId(null)
       setEditingCatName('')
       showToast(`Kategori berhasil diubah menjadi "${name}"`)
@@ -219,6 +232,11 @@ export default function DebtReceivablesClient({
     const inUse = data.some(d => d.category === name)
     if (inUse) {
       showToast(`Kategori "${name}" masih digunakan oleh transaksi, sehingga tidak dapat dihapus.`, 'bad')
+      return
+    }
+    if (id.startsWith('default-')) {
+      setCategories(prev => prev.filter(c => c.id !== id))
+      showToast(`Kategori bawaan "${name}" disembunyikan dari daftar.`)
       return
     }
     setCatSaving(true)

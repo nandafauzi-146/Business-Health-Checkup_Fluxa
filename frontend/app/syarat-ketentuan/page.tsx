@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ArrowLeft, ShieldCheck, Printer } from 'lucide-react'
+import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import TermsAndConditionsContent from '@/components/legal/TermsAndConditionsContent'
 
 export const metadata: Metadata = {

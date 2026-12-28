@@ -15,11 +15,25 @@ interface OwnerBusiness {
   ownerName: string
 }
 
+interface LoadOptions {
+  includePastCheckups?: boolean
+}
+
+function splitIntoBatches<T>(items: T[], size = 100): T[][] {
+  const batches: T[][] = []
+  for (let i = 0; i < items.length; i += size) {
+    batches.push(items.slice(i, i + size))
+  }
+  return batches
+}
+
 export async function loadOwnerBusinessHealthData(
   supabase: SupabaseServerClient,
   owner: OwnerBusiness,
-  period: BusinessHealthPeriod
+  period: BusinessHealthPeriod,
+  options: LoadOptions = {}
 ) {
+  const { includePastCheckups = true } = options
   const endDateParts = period.periodEnd.split('-').map(Number)
   const endExclusive = new Date(Date.UTC(
     endDateParts[0],
@@ -36,7 +50,8 @@ export async function loadOwnerBusinessHealthData(
     receivablesRes,
     supplierPayablesRes,
     productsRes,
-    shiftsRes,
+    openShiftsRes,
+    lastClosedShiftRes,
     checkupsRes,
   ] = await Promise.all([
     supabase
@@ -53,8 +68,9 @@ export async function loadOwnerBusinessHealthData(
       .lt('created_at', endTimestamp),
     supabase
       .from('expenses')
-      .select('amount, description, expense_date, expense_categories (name)')
+      .select('amount, description, expense_date, status, expense_categories (name)')
       .eq('business_id', owner.businessId)
+      .neq('status', 'rejected')
       .gte('expense_date', period.periodStart)
       .lt('expense_date', endExclusive)
       .order('expense_date', { ascending: false })
@@ -67,7 +83,7 @@ export async function loadOwnerBusinessHealthData(
       .order('created_at', { ascending: false }),
     supabase
       .from('supplier_payables')
-      .select('total_amount, paid_amount, due_date, status, created_at, note, supplier_name')
+      .select('type, party_name, total_amount, paid_amount, due_date, status, created_at, note, supplier_name')
       .eq('business_id', owner.businessId)
       .neq('status', 'paid')
       .order('created_at', { ascending: false }),
@@ -82,11 +98,20 @@ export async function loadOwnerBusinessHealthData(
       .eq('business_id', owner.businessId)
       .eq('status', 'open'),
     supabase
-      .from('checkups')
-      .select('*')
+      .from('shifts')
+      .select('final_cash')
       .eq('business_id', owner.businessId)
-      .order('created_at', { ascending: false })
-      .limit(6),
+      .eq('status', 'closed')
+      .order('closed_at', { ascending: false })
+      .limit(1),
+    includePastCheckups
+      ? supabase
+        .from('checkups')
+        .select('*')
+        .eq('business_id', owner.businessId)
+        .order('created_at', { ascending: false })
+        .limit(6)
+      : Promise.resolve({ data: [], error: null }),
   ])
 
   const queryError = [
@@ -96,54 +121,100 @@ export async function loadOwnerBusinessHealthData(
     receivablesRes.error,
     supplierPayablesRes.error,
     productsRes.error,
-    shiftsRes.error,
+    openShiftsRes.error,
+    lastClosedShiftRes.error,
     checkupsRes.error,
   ].find(Boolean)
   if (queryError) throw new Error(`Gagal memuat data diagnosis: ${queryError.message}`)
   if (!businessRes.data) throw new Error('Bisnis Owner tidak ditemukan.')
 
   const sales = salesRes.data ?? []
-  const saleIds = sales.map(sale => sale.id)
-  let saleItems: { quantity: number; buy_price: number }[] = []
-  if (saleIds.length > 0) {
+  const saleIds = sales.map((sale) => sale.id)
+  const saleItems: { quantity: number; buy_price: number }[] = []
+
+  // Batch .in('sale_id', ...) agar tidak melebihi batas panjang URL PostgREST
+  for (const batch of splitIntoBatches(saleIds, 100)) {
     const { data, error } = await supabase
       .from('sale_items')
       .select('quantity, buy_price')
       .eq('business_id', owner.businessId)
-      .in('sale_id', saleIds)
+      .in('sale_id', batch)
     if (error) throw new Error(`Gagal memuat rincian HPP: ${error.message}`)
-    saleItems = data ?? []
+    if (data) saleItems.push(...data)
   }
 
   const expenses = expensesRes.data ?? []
-  const receivables = receivablesRes.data ?? []
-  const supplierPayables = supplierPayablesRes.data ?? []
+  const legacyReceivables = receivablesRes.data ?? []
+  const debtRows = supplierPayablesRes.data ?? []
   const products = productsRes.data ?? []
-  const shifts = shiftsRes.data ?? []
-  const openShiftIds = shifts.map(shift => shift.id)
+  const openShifts = openShiftsRes.data ?? []
+  const openShiftIds = openShifts.map((shift) => shift.id)
 
-  let cashSales: { final_amount: number }[] = []
+  // Hitung saldo kas riil: shift terbuka (modal + jual tunai - kas keluar), atau final_cash shift terakhir jika tutup
+  let cashOnHand = 0
   if (openShiftIds.length > 0) {
-    const { data, error } = await supabase
-      .from('sales')
-      .select('final_amount')
-      .eq('business_id', owner.businessId)
-      .in('shift_id', openShiftIds)
-      .eq('payment_method', 'cash')
-      .eq('status', 'completed')
-    if (error) throw new Error(`Gagal memuat saldo kas shift: ${error.message}`)
-    cashSales = data ?? []
+    const [cashSalesRes, shiftExpRes] = await Promise.all([
+      supabase
+        .from('sales')
+        .select('final_amount')
+        .eq('business_id', owner.businessId)
+        .in('shift_id', openShiftIds)
+        .eq('payment_method', 'cash')
+        .eq('status', 'completed'),
+      supabase
+        .from('expenses')
+        .select('amount')
+        .eq('business_id', owner.businessId)
+        .in('shift_id', openShiftIds)
+        .eq('cash_impact', true)
+        .neq('status', 'rejected'),
+    ])
+    if (cashSalesRes.error) throw new Error(`Gagal memuat saldo kas shift: ${cashSalesRes.error.message}`)
+    const initialCash = openShifts.reduce((sum, shift) => sum + (shift.initial_cash || 0), 0)
+    const cashSales = (cashSalesRes.data ?? []).reduce((sum, sale) => sum + (sale.final_amount || 0), 0)
+    const shiftCashExpenses = (shiftExpRes.data ?? []).reduce((sum, exp) => sum + (exp.amount || 0), 0)
+    cashOnHand = Math.max(0, initialCash + cashSales - shiftCashExpenses)
+  } else {
+    const latestClosed = lastClosedShiftRes.data?.[0]
+    cashOnHand = Math.max(0, latestClosed?.final_cash || 0)
   }
 
-  const payableDetails = supplierPayables.map(payable => ({
-    customer_name: payable.supplier_name || 'Supplier',
-    total_amount: payable.total_amount || 0,
-    paid_amount: payable.paid_amount || 0,
-    remaining_amount: (payable.total_amount || 0) - (payable.paid_amount || 0),
-    due_date: payable.due_date,
-    created_at: payable.created_at,
-    note: payable.note,
+  // Pisahkan supplier_payables berdasarkan kolom type ('payable' = utang, 'receivable' = piutang usaha)
+  const payableDetails = debtRows
+    .filter((row: any) => (row.type || 'payable') === 'payable')
+    .map((row: any) => ({
+      customer_name: row.party_name || row.supplier_name || 'Supplier',
+      total_amount: row.total_amount || 0,
+      paid_amount: row.paid_amount || 0,
+      remaining_amount: Math.max(0, (row.total_amount || 0) - (row.paid_amount || 0)),
+      due_date: row.due_date,
+      created_at: row.created_at,
+      note: row.note,
+    }))
+
+  const businessReceivableDetails = debtRows
+    .filter((row: any) => row.type === 'receivable')
+    .map((row: any) => ({
+      customer_name: row.party_name || row.supplier_name || 'Mitra Usaha',
+      total_amount: row.total_amount || 0,
+      paid_amount: row.paid_amount || 0,
+      remaining_amount: Math.max(0, (row.total_amount || 0) - (row.paid_amount || 0)),
+      due_date: row.due_date,
+      created_at: row.created_at,
+      note: row.note,
+    }))
+
+  const legacyReceivableDetails = legacyReceivables.map((item: any) => ({
+    customer_name: 'Piutang Pelanggan',
+    total_amount: item.total_amount || 0,
+    paid_amount: item.paid_amount || 0,
+    remaining_amount: Math.max(0, (item.total_amount || 0) - (item.paid_amount || 0)),
+    due_date: item.due_date,
+    created_at: item.created_at,
+    note: item.note,
   }))
+
+  const allReceivableDetails = [...businessReceivableDetails, ...legacyReceivableDetails]
 
   const input: FinancialHealthInput = {
     period_start: period.periodStart,
@@ -153,27 +224,26 @@ export async function loadOwnerBusinessHealthData(
     revenue: sales.reduce((sum, sale) => sum + (sale.final_amount || 0), 0),
     cogs: saleItems.reduce((sum, item) => sum + (item.quantity || 0) * (item.buy_price || 0), 0),
     operating_expenses: expenses.reduce((sum, expense) => sum + (expense.amount || 0), 0),
-    cash_on_hand: shifts.reduce((sum, shift) => sum + (shift.initial_cash || 0), 0) +
-      cashSales.reduce((sum, sale) => sum + (sale.final_amount || 0), 0),
+    cash_on_hand: cashOnHand,
     inventory_value: products.reduce((sum, product) =>
       sum + (Math.max(0, product.stock || 0) * (product.buy_price || 0)), 0),
-    receivables: receivables.reduce((sum, item) =>
-      sum + Math.max(0, item.total_amount - item.paid_amount), 0),
-    payables: payableDetails.reduce((sum, payable) => sum + payable.remaining_amount, 0),
-    receivable_details: payableDetails,
-    expense_details: expenses.map(expense => ({
+    receivables: allReceivableDetails.reduce((sum, item) => sum + item.remaining_amount, 0),
+    payables: payableDetails.reduce((sum, item) => sum + item.remaining_amount, 0),
+    receivable_details: allReceivableDetails,
+    payable_details: payableDetails,
+    expense_details: expenses.map((expense: any) => ({
       description: expense.description,
       category_name: (expense.expense_categories as { name?: string } | null)?.name || 'Operasional',
       amount: expense.amount,
       expense_date: expense.expense_date,
     })),
-    product_details: products.map(product => ({
+    product_details: products.map((product) => ({
       name: product.name,
-      stock: product.stock,
-      min_stock: product.min_stock,
-      buy_price: product.buy_price,
-      sell_price: product.sell_price,
-      is_low_stock: product.stock <= product.min_stock,
+      stock: product.stock || 0,
+      min_stock: product.min_stock || 5,
+      buy_price: product.buy_price || 0,
+      sell_price: product.sell_price || 0,
+      is_low_stock: (product.stock || 0) <= (product.min_stock || 5),
     })),
   }
 

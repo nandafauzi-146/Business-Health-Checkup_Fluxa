@@ -181,7 +181,18 @@ export default function LoginForm({ registrationStatus }: { registrationStatus?:
         return
       }
 
-      const destination = destinations[profile.role]
+      const defaultDestination = destinations[profile.role]
+      const rawRedirect = typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('redirect')
+        : null
+      const isSafeRelative = Boolean(
+        rawRedirect &&
+        rawRedirect.startsWith('/') &&
+        !rawRedirect.startsWith('//') &&
+        (rawRedirect.startsWith(defaultDestination) ||
+          (profile.role === 'owner' && rawRedirect.startsWith('/langganan')))
+      )
+      const destination = isSafeRelative && rawRedirect ? rawRedirect : defaultDestination
       setSuccess('Login berhasil. Mengarahkan Anda ke Fluxa...')
       router.replace(destination)
       router.refresh()

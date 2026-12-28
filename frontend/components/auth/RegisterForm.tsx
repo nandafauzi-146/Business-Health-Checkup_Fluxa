@@ -144,10 +144,14 @@ export default function RegisterForm({
   const [loadingPlans, setLoadingPlans] = useState(false)
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
 
-  // Load Midtrans Snap script dynamically for direct popup during registration
+  // Load Midtrans Snap script dynamically according to configured environment
   useEffect(() => {
-    const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || 'SB-Mid-client-Mid-client-Y0m-zSVhzrH2fZwg'
-    const snapScriptUrl = 'https://app.sandbox.midtrans.com/snap/snap.js'
+    const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || ''
+    if (!clientKey) return
+    const isProduction = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true'
+    const snapScriptUrl = isProduction
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js'
     const scriptId = 'midtrans-snap-script'
     let script = document.getElementById(scriptId) as HTMLScriptElement | null
     if (!script) {
@@ -400,6 +404,14 @@ export default function RegisterForm({
     setLoading(true)
 
     try {
+      // Google OAuth users already have a pending profile created by /auth/callback
+      if (isGoogleUser) {
+        const supabase = createClient()
+        await supabase.auth.signOut().catch(() => {})
+        setStep('trial_submitted')
+        return
+      }
+
       const response = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -478,7 +490,7 @@ export default function RegisterForm({
         >
           <header className="login-brand login-stagger">
             <div className="login-brand-logo" ref={brandLogoRef}>
-              <Image src="/fluxa-logo-glass.png" alt="" aria-hidden="true" width={42} height={42} priority />
+              <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
             </div>
             <div>
               <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>

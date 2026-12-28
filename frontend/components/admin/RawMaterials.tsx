@@ -168,7 +168,9 @@ export default function RawMaterialsClient({
     const totalCost = subs.reduce((acc, item) => {
       const mat = materials.find(m => m.id === item.sub_material_id)
       const qty = Number(item.quantity) || 0
-      return acc + (qty * (mat?.cost_per_unit || 0))
+      if (!mat) return acc
+      const convertedQty = convertUnit(qty, item.unit || mat.unit, mat.unit)
+      return acc + (convertedQty * (mat.cost_per_unit || 0))
     }, 0)
     const costPerUnit = yieldQty > 0 ? totalCost / yieldQty : 0
     return { totalCost, costPerUnit }
@@ -310,9 +312,10 @@ export default function RawMaterialsClient({
           const ratio = initialStock / batchYield
           for (const s of validSubs) {
             const mat = materials.find(m => m.id === s.sub_material_id)
-            const needed = Number(s.quantity) * ratio
-            if (mat && mat.stock < needed) {
-              showToast(`Stok bahan mentah "${mat.name}" tidak mencukupi untuk membuat stok awal ${initialStock} ${unit} bumbu (sisa: ${mat.stock} ${mat.unit}, butuh: ${needed} ${mat.unit}).`, 'bad')
+            if (!mat) continue
+            const needed = convertUnit(Number(s.quantity) * ratio, s.unit || mat.unit, mat.unit)
+            if (mat.stock < needed) {
+              showToast(`Stok bahan mentah "${mat.name}" tidak mencukupi untuk membuat stok awal ${initialStock} ${unit} bumbu (sisa: ${mat.stock} ${mat.unit}, butuh: ${Math.round(needed * 10000) / 10000} ${mat.unit}).`, 'bad')
               setSaving(false)
               return
             }
@@ -346,7 +349,8 @@ export default function RawMaterialsClient({
             unit: s.unit || 'gram'
           }))
 
-          await supabase.from('raw_material_sub_ingredients').insert(subRows)
+          const { error: subInsertErr } = await supabase.from('raw_material_sub_ingredients').insert(subRows)
+          if (subInsertErr) throw subInsertErr
 
           // Jika stok awal > 0, jalankan RPC produce_semi_finished_material agar rempah di database otomatis terpotong
           if (initialStock > 0) {
@@ -356,7 +360,7 @@ export default function RawMaterialsClient({
               p_note: 'Stok awal bumbu olahan saat pendaftaran'
             })
             if (prodErr) {
-              console.error('Error auto-producing initial bumbu stock:', prodErr)
+              throw prodErr
             } else if (producedStock !== null) {
               data.stock = Number(producedStock)
             }
@@ -366,7 +370,7 @@ export default function RawMaterialsClient({
             setMaterials(prev => prev.map(m => {
               const sub = validSubs.find(s => s.sub_material_id === m.id)
               if (sub) {
-                const used = Number(sub.quantity) * ratio
+                const used = convertUnit(Number(sub.quantity) * ratio, sub.unit || m.unit, m.unit)
                 return { ...m, stock: Math.max(0, m.stock - used) }
               }
               return m
@@ -398,10 +402,11 @@ export default function RawMaterialsClient({
 
       // Update sub-ingredients saat edit bumbu olahan yang sudah ada
       if (editingMaterial && savedId && form.material_type === 'semi_finished') {
-        await supabase
+        const { error: deleteSubErr } = await supabase
           .from('raw_material_sub_ingredients')
           .delete()
           .eq('parent_material_id', savedId)
+        if (deleteSubErr) throw deleteSubErr
 
         const validSubs = formSubIngredients.filter(s => s.sub_material_id && Number(s.quantity) > 0)
         if (validSubs.length > 0) {
@@ -412,7 +417,8 @@ export default function RawMaterialsClient({
             unit: s.unit || 'gram'
           }))
 
-          await supabase.from('raw_material_sub_ingredients').insert(subRows)
+          const { error: insertSubErr } = await supabase.from('raw_material_sub_ingredients').insert(subRows)
+          if (insertSubErr) throw insertSubErr
 
           const formattedSubs: SubIngredientItem[] = validSubs.map(s => {
             const mat = materials.find(m => m.id === s.sub_material_id)
@@ -490,7 +496,7 @@ export default function RawMaterialsClient({
           }
           const sub = selectedMaterial.sub_ingredients?.find(s => s.sub_material_id === m.id)
           if (sub) {
-            const used = sub.quantity * ratio
+            const used = convertUnit(sub.quantity * ratio, sub.unit || m.unit, m.unit)
             return { ...m, stock: Math.max(0, m.stock - used) }
           }
           return m
@@ -562,7 +568,7 @@ export default function RawMaterialsClient({
         // Deduct raw spices
         const sub = produceMaterial.sub_ingredients?.find(s => s.sub_material_id === m.id)
         if (sub) {
-          const used = sub.quantity * ratio
+          const used = convertUnit(sub.quantity * ratio, sub.unit || m.unit, m.unit)
           return { ...m, stock: Math.max(0, m.stock - used) }
         }
         return m

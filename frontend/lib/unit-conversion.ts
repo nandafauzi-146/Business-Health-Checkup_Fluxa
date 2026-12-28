@@ -86,11 +86,15 @@ export function convertUnit(
   fromUnit: string,
   toUnit: string,
 ): number {
-  if (quantity === 0) return 0
+  if (!Number.isFinite(quantity) || quantity === 0) return 0
   const cleanFrom = (fromUnit || '').toLowerCase().trim()
   const cleanTo = (toUnit || '').toLowerCase().trim()
 
   if (cleanFrom === cleanTo) return quantity
+
+  if (!areUnitsCompatible(cleanFrom, cleanTo)) {
+    return quantity
+  }
 
   const fromInfo = getUnitInfo(cleanFrom)
   const toInfo = getUnitInfo(cleanTo)
@@ -149,7 +153,7 @@ export function calculateRecipeRatios(
 
   // 1. Normalize each ingredient into base weight (g equivalent)
   const itemsWithNormalized = subIngredients.map(item => {
-    const qty = Number(item.quantity) || 0
+    const qty = Math.max(0, Number(item.quantity) || 0)
     const unitInfo = getUnitInfo(item.unit)
 
     let normalized = qty
@@ -288,10 +292,11 @@ export function calculateCartSharedIngredients(
   const shortages: CartProductRequirement[] = []
 
   reqMap.forEach(entry => {
-    entry.totalRequired = Math.round(entry.totalRequired * 100) / 100
-    entry.isShortage = entry.totalRequired > entry.availableStock
+    const rawRequired = entry.totalRequired
+    entry.isShortage = rawRequired > entry.availableStock
+    entry.totalRequired = Math.round(rawRequired * 10000) / 10000
     entry.shortageAmount = entry.isShortage
-      ? Math.round((entry.totalRequired - entry.availableStock) * 100) / 100
+      ? Math.round((rawRequired - entry.availableStock) * 10000) / 10000
       : 0
 
     requirements.push(entry)

@@ -21,27 +21,35 @@ async function readJson(request: Request): Promise<unknown> {
 async function requireAdminOrOwner() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
+  if (!user) return { error: NextResponse.json({ error: 'Silakan login.' }, { status: 401 }), ctx: null }
+
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, approval_status')
+    .select('role, approval_status, business_id')
     .eq('id', user.id)
     .single()
-  if (!profile || profile.approval_status !== 'approved') return null
-  if (!['admin', 'owner'].includes(profile.role)) return null
-  return user
+
+  if (!profile || profile.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
+    return { error: NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 }), ctx: null }
+  }
+  if (!profile.business_id) {
+    return { error: NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 }), ctx: null }
+  }
+
+  return { error: null, ctx: { user, businessId: profile.business_id as string } }
 }
 
-// GET — daftar semua kategori
+// GET — daftar kategori milik bisnis pemanggil
 export async function GET() {
   try {
-    const user = await requireAdminOrOwner()
-    if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
+    const { error: authError, ctx } = await requireAdminOrOwner()
+    if (authError || !ctx) return authError!
 
     const admin = getSupabaseAdminClient()
     const { data, error } = await admin
       .from('expense_categories')
       .select('id, name, description, created_at')
+      .eq('business_id', ctx.businessId)
       .order('name')
       .limit(100)
     if (error) throw error
@@ -54,11 +62,11 @@ export async function GET() {
   }
 }
 
-// POST — tambah kategori baru
+// POST — tambah kategori baru milik bisnis pemanggil
 export async function POST(req: Request) {
   try {
-    const user = await requireAdminOrOwner()
-    if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
+    const { error: authError, ctx } = await requireAdminOrOwner()
+    if (authError || !ctx) return authError!
 
     const parsed = categorySchema.safeParse(await readJson(req))
     if (!parsed.success) return NextResponse.json({ error: 'Data kategori tidak valid.' }, { status: 400 })
@@ -66,7 +74,11 @@ export async function POST(req: Request) {
     const admin = getSupabaseAdminClient()
     const { data, error } = await admin
       .from('expense_categories')
-      .insert({ name: parsed.data.name, description: parsed.data.description || null })
+      .insert({
+        business_id: ctx.businessId,
+        name: parsed.data.name,
+        description: parsed.data.description || null,
+      })
       .select('id, name, description, created_at')
       .single()
     if (error) {
@@ -80,11 +92,11 @@ export async function POST(req: Request) {
   }
 }
 
-// PATCH — edit kategori
+// PATCH — edit kategori milik bisnis pemanggil
 export async function PATCH(req: Request) {
   try {
-    const user = await requireAdminOrOwner()
-    if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
+    const { error: authError, ctx } = await requireAdminOrOwner()
+    if (authError || !ctx) return authError!
 
     const parsed = updateCategorySchema.safeParse(await readJson(req))
     if (!parsed.success) return NextResponse.json({ error: 'Data kategori tidak valid.' }, { status: 400 })
@@ -94,12 +106,14 @@ export async function PATCH(req: Request) {
       .from('expense_categories')
       .update({ name: parsed.data.name, description: parsed.data.description || null })
       .eq('id', parsed.data.id)
+      .eq('business_id', ctx.businessId)
       .select('id, name, description, created_at')
-      .single()
+      .maybeSingle()
     if (error) {
       if (error.code === '23505') return NextResponse.json({ error: 'Nama kategori sudah ada.' }, { status: 409 })
       throw error
     }
+    if (!data) return NextResponse.json({ error: 'Kategori tidak ditemukan.' }, { status: 404 })
     return NextResponse.json({ category: data })
   } catch (error) {
     console.error('Unable to update expense category:', error)
@@ -107,21 +121,29 @@ export async function PATCH(req: Request) {
   }
 }
 
-// DELETE — hapus kategori
+// DELETE — hapus kategori milik bisnis pemanggil
 export async function DELETE(req: Request) {
   try {
-    const user = await requireAdminOrOwner()
-    if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
+    const { error: authError, ctx } = await requireAdminOrOwner()
+    if (authError || !ctx) return authError!
 
     const parsed = deleteCategorySchema.safeParse(await readJson(req))
     if (!parsed.success) return NextResponse.json({ error: 'ID kategori tidak valid.' }, { status: 400 })
 
     const admin = getSupabaseAdminClient()
 
-    // Cek apakah kategori masih dipakai
+    const { data: existing } = await admin
+      .from('expense_categories')
+      .select('id')
+      .eq('id', parsed.data.id)
+      .eq('business_id', ctx.businessId)
+      .maybeSingle()
+    if (!existing) return NextResponse.json({ error: 'Kategori tidak ditemukan.' }, { status: 404 })
+
     const { count, error: countError } = await admin
       .from('expenses')
       .select('id', { count: 'exact', head: true })
+      .eq('business_id', ctx.businessId)
       .eq('category_id', parsed.data.id)
     if (countError) throw countError
     if (count && count > 0) {
@@ -131,7 +153,11 @@ export async function DELETE(req: Request) {
       )
     }
 
-    const { error } = await admin.from('expense_categories').delete().eq('id', parsed.data.id)
+    const { error } = await admin
+      .from('expense_categories')
+      .delete()
+      .eq('id', parsed.data.id)
+      .eq('business_id', ctx.businessId)
     if (error) throw error
     return NextResponse.json({ success: true })
   } catch (error) {

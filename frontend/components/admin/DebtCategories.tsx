@@ -1,141 +1,141 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import {
-  Plus, Search, Edit, Trash2, X, Check, Folder, ArrowUpRight, ArrowDownLeft, Layers
-} from 'lucide-react'
+import { Plus, Search, Edit, Trash2, X, Check, Folder } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard } from '@/components/ui/Cards'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
-
-type CategoryType = 'payable' | 'receivable' | 'both'
+import { createClient } from '@/lib/supabase/client'
+import { getUserFacingError } from '@/lib/user-facing-error'
 
 interface DebtCategory {
   id: string
   name: string
-  description: string | null
-  type: CategoryType
   created_at: string
 }
 
-const STORAGE_KEY = 'fluxa:debt-categories:v1'
-
-const DEFAULT_SEED: Omit<DebtCategory, 'created_at'>[] = [
-  { id: 'dc-1', name: 'Supplier / Bahan Baku', description: 'Pembelian bahan baku dan barang dagangan dari supplier', type: 'payable' },
-  { id: 'dc-2', name: 'Operasional & Sewa Ruko', description: 'Sewa tempat usaha dan biaya operasional rutin', type: 'payable' },
-  { id: 'dc-3', name: 'Utilitas & Listrik Toko', description: 'Tagihan listrik, air, dan utilitas toko', type: 'payable' },
-  { id: 'dc-4', name: 'Peralatan & Fasilitas', description: 'Pembelian peralatan dan perlengkapan toko', type: 'payable' },
-  { id: 'dc-5', name: 'Pinjaman Modal Usaha', description: 'Pinjaman modal usaha dari pihak ketiga', type: 'payable' },
-  { id: 'dc-6', name: 'Konsinyasi & Kemitraan Toko', description: 'Titip jual dan kemitraan dengan mitra usaha', type: 'receivable' },
-  { id: 'dc-7', name: 'Lain-lain', description: 'Transaksi hutang atau piutang di luar kategori lain', type: 'both' },
-]
-
-const DEFAULT_CATEGORIES: DebtCategory[] = DEFAULT_SEED.map(c => ({
-  ...c,
-  created_at: new Date().toISOString()
-}))
-
-const TYPE_META: Record<CategoryType, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
-  payable: { label: 'Hutang', color: 'var(--bad)', bg: 'var(--bads)', icon: <ArrowUpRight size={13} /> },
-  receivable: { label: 'Piutang', color: 'var(--ok)', bg: 'var(--oks)', icon: <ArrowDownLeft size={13} /> },
-  both: { label: 'Hutang & Piutang', color: 'var(--acc)', bg: 'var(--accs)', icon: <Layers size={13} /> },
-}
-
 export default function DebtCategoriesClient() {
+  const supabase = createClient()
   const [categories, setCategories] = useState<DebtCategory[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editingCategory, setEditingCategory] = useState<DebtCategory | null>(null)
-  const [formData, setFormData] = useState<{ name: string; description: string; type: CategoryType }>({
-    name: '',
-    description: '',
-    type: 'payable'
-  })
+  const [nameInput, setNameInput] = useState('')
   const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; category: DebtCategory | null }>({
     isOpen: false,
     category: null
   })
   const [notification, setNotification] = useState<{ type: 'ok' | 'bad'; text: string } | null>(null)
 
-  // Muat dari penyimpanan lokal, atau pakai daftar bawaan.
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY)
-      const parsed = raw ? JSON.parse(raw) as DebtCategory[] : null
-      setCategories(parsed && parsed.length > 0 ? parsed : DEFAULT_CATEGORIES)
-    } catch {
-      setCategories(DEFAULT_CATEGORIES)
-    }
-    setLoaded(true)
-  }, [])
-
-  // Simpan setiap perubahan.
-  useEffect(() => {
-    if (!loaded) return
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(categories))
-    } catch {
-      // abaikan jika penyimpanan tidak tersedia
-    }
-  }, [categories, loaded])
-
-  const filtered = categories.filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    (c.description && c.description.toLowerCase().includes(search.toLowerCase()))
-  )
-
   const showNotification = (text: string, type: 'ok' | 'bad' = 'ok') => {
     setNotification({ type, text })
-    setTimeout(() => setNotification(null), 3000)
+    setTimeout(() => setNotification(null), 3500)
   }
+
+  useEffect(() => {
+    let active = true
+    const loadCategories = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('debt_categories')
+          .select('id, name, created_at')
+          .order('name', { ascending: true })
+        if (error) throw error
+        if (active) setCategories(data ?? [])
+      } catch (err) {
+        if (active) {
+          showNotification(getUserFacingError(err, 'Kategori hutang & piutang belum dapat dimuat.'), 'bad')
+        }
+      } finally {
+        if (active) setLoaded(true)
+      }
+    }
+    void loadCategories()
+    return () => { active = false }
+  }, [supabase])
+
+  const filtered = categories.filter(c =>
+    c.name.toLowerCase().includes(search.toLowerCase())
+  )
 
   const handleOpenAdd = () => {
     setEditingCategory(null)
-    setFormData({ name: '', description: '', type: 'payable' })
+    setNameInput('')
     setModalOpen(true)
   }
 
   const handleOpenEdit = (c: DebtCategory) => {
     setEditingCategory(c)
-    setFormData({ name: c.name, description: c.description || '', type: c.type })
+    setNameInput(c.name)
     setModalOpen(true)
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const name = formData.name.trim()
-    if (!name) return
+    const name = nameInput.trim()
+    if (!name || saving) return
 
-    const description = formData.description.trim() || null
-
-    if (editingCategory) {
-      setCategories(prev => prev.map(c => c.id === editingCategory.id ? { ...c, name, description, type: formData.type } : c))
-      showNotification(`Kategori "${name}" berhasil diperbarui.`, 'ok')
-    } else {
-      setCategories(prev => [...prev, {
-        id: `dc-${Date.now()}`,
-        name,
-        description,
-        type: formData.type,
-        created_at: new Date().toISOString()
-      }])
-      showNotification(`Kategori "${name}" berhasil ditambahkan.`, 'ok')
+    if (categories.some(c => c.name.toLowerCase() === name.toLowerCase() && c.id !== editingCategory?.id)) {
+      showNotification('Kategori dengan nama tersebut sudah ada.', 'bad')
+      return
     }
 
-    setModalOpen(false)
+    setSaving(true)
+    try {
+      if (editingCategory) {
+        const { error } = await supabase
+          .from('debt_categories')
+          .update({ name })
+          .eq('id', editingCategory.id)
+        if (error) throw error
+        setCategories(prev =>
+          prev.map(c => c.id === editingCategory.id ? { ...c, name } : c)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        )
+        showNotification(`Kategori "${name}" berhasil diperbarui.`, 'ok')
+      } else {
+        const { data: { user } } = await supabase.auth.getUser()
+        const { data: inserted, error } = await supabase
+          .from('debt_categories')
+          .insert({ name, created_by: user?.id })
+          .select('id, name, created_at')
+          .single()
+        if (error) throw error
+        setCategories(prev => [...prev, inserted].sort((a, b) => a.name.localeCompare(b.name)))
+        showNotification(`Kategori "${name}" berhasil ditambahkan.`, 'ok')
+      }
+      setModalOpen(false)
+    } catch (err) {
+      showNotification(getUserFacingError(err, 'Kategori gagal disimpan.'), 'bad')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = (cat: DebtCategory) => {
     setDeleteConfirm({ isOpen: true, category: cat })
   }
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     const cat = deleteConfirm.category
-    if (!cat) return
-    setCategories(prev => prev.filter(c => c.id !== cat.id))
-    showNotification(`Kategori "${cat.name}" berhasil dihapus.`, 'ok')
-    setDeleteConfirm({ isOpen: false, category: null })
+    if (!cat || saving) return
+    setSaving(true)
+    try {
+      const { error } = await supabase
+        .from('debt_categories')
+        .delete()
+        .eq('id', cat.id)
+      if (error) throw error
+      setCategories(prev => prev.filter(c => c.id !== cat.id))
+      showNotification(`Kategori "${cat.name}" berhasil dihapus.`, 'ok')
+    } catch (err) {
+      showNotification(getUserFacingError(err, 'Kategori gagal dihapus.'), 'bad')
+    } finally {
+      setSaving(false)
+      setDeleteConfirm({ isOpen: false, category: null })
+    }
   }
 
   return (
@@ -191,98 +191,83 @@ export default function DebtCategoriesClient() {
         </div>
 
         <div className="table-container">
-          <table className="data-table" style={{ minWidth: 540 }}>
+          <table className="data-table" style={{ minWidth: 480 }}>
             <thead>
               <tr>
                 <th>Nama Kategori</th>
-                <th>Jenis</th>
-                <th>Deskripsi Kategori</th>
+                <th>Dibuat</th>
                 <th style={{ textAlign: 'right' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {!loaded ? (
                 <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--mute)' }}>
+                  <td colSpan={3} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--mute)' }}>
                     Memuat kategori...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--mute)' }}>
-                    Tidak ada kategori yang cocok dengan pencarian
+                  <td colSpan={3} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--mute)' }}>
+                    {categories.length === 0
+                      ? 'Belum ada kategori tersimpan. Tambahkan kategori pertama Anda.'
+                      : 'Tidak ada kategori yang cocok dengan pencarian'}
                   </td>
                 </tr>
               ) : (
-                filtered.map(c => {
-                  const meta = TYPE_META[c.type] ?? TYPE_META.both
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 8,
-                            background: 'var(--accs)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0
-                          }}>
-                            <Folder size={15} color="var(--acc)" />
-                          </div>
-                          <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <span style={{
-                          display: 'inline-flex',
+                filtered.map(c => (
+                  <tr key={c.id}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 8,
+                          background: 'var(--accs)',
+                          display: 'flex',
                           alignItems: 'center',
-                          gap: 4,
-                          padding: '3px 9px',
-                          borderRadius: 20,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          background: meta.bg,
-                          color: meta.color,
-                          whiteSpace: 'nowrap'
+                          justifyContent: 'center',
+                          flexShrink: 0
                         }}>
-                          {meta.icon}{meta.label}
-                        </span>
-                      </td>
-                      <td style={{ color: 'var(--mute)', fontSize: 13, maxWidth: 360 }}>
-                        {c.description || <span style={{ opacity: 0.6 }}>Tidak ada deskripsi</span>}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                          <button
-                            onClick={() => handleOpenEdit(c)}
-                            className="btn btn-secondary btn-sm"
-                            title="Edit Kategori"
-                          >
-                            <Edit size={12} /> Edit
-                          </button>
-                          <button
-                            onClick={() => handleDelete(c)}
-                            className="btn btn-sm"
-                            style={{ background: 'var(--bads)', color: 'var(--bad)', border: 'none' }}
-                            title="Hapus Kategori"
-                          >
-                            <Trash2 size={12} /> Hapus
-                          </button>
+                          <Folder size={15} color="var(--acc)" />
                         </div>
-                      </td>
-                    </tr>
-                  )
-                })
+                        <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
+                      </div>
+                    </td>
+                    <td style={{ color: 'var(--mute)', fontSize: 13 }}>
+                      {c.created_at
+                        ? new Date(c.created_at).toLocaleDateString('id-ID', {
+                            day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta'
+                          })
+                        : '-'}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                        <button
+                          onClick={() => handleOpenEdit(c)}
+                          className="btn btn-secondary btn-sm"
+                          title="Edit Kategori"
+                        >
+                          <Edit size={12} /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleDelete(c)}
+                          className="btn btn-sm"
+                          style={{ background: 'var(--bads)', color: 'var(--bad)', border: 'none' }}
+                          title="Hapus Kategori"
+                        >
+                          <Trash2 size={12} /> Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
       </SectionCard>
 
-      {/* Modal Form Tambah / Edit Kategori */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && setModalOpen(false)}>
           <div className="modal-content" style={{ maxWidth: 460 }}>
@@ -292,7 +277,7 @@ export default function DebtCategoriesClient() {
                   {editingCategory ? 'Edit Kategori' : 'Tambah Kategori Baru'}
                 </h3>
                 <p style={{ fontSize: 12, color: 'var(--mute)', marginTop: 2 }}>
-                  {editingCategory ? 'Ubah label, jenis, atau deskripsi kategori' : 'Buat kategori baru untuk transaksi hutang & piutang'}
+                  {editingCategory ? 'Perbarui nama kategori di database usaha' : 'Buat kategori baru untuk transaksi hutang & piutang'}
                 </p>
               </div>
               <button className="icon-btn" onClick={() => setModalOpen(false)} aria-label="Tutup dialog">
@@ -312,74 +297,8 @@ export default function DebtCategoriesClient() {
                     required
                     className="input"
                     placeholder="Contoh: Supplier / Bahan Baku, Konsinyasi Mitra..."
-                    value={formData.name}
-                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  />
-                </div>
-
-                <div>
-                  <label className="label">Jenis Transaksi *</label>
-                  <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
-                    {([
-                      { value: 'payable', label: 'Hutang', icon: <ArrowUpRight size={15} />, color: 'var(--bad)', bg: 'var(--bads)' },
-                      { value: 'receivable', label: 'Piutang', icon: <ArrowDownLeft size={15} />, color: 'var(--ok)', bg: 'var(--oks)' },
-                    ] as const).map(opt => {
-                      const isActive = formData.type === opt.value
-                      return (
-                        <label
-                          key={opt.value}
-                          htmlFor={`debt-type-${opt.value}`}
-                          style={{
-                            flex: 1,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '12px 8px',
-                            borderRadius: 10,
-                            border: `2px solid ${isActive ? opt.color : 'var(--line)'}`,
-                            background: isActive ? opt.bg : 'var(--surface)',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                            userSelect: 'none',
-                          }}
-                        >
-                          <input
-                            type="radio"
-                            id={`debt-type-${opt.value}`}
-                            name="debt-cat-type"
-                            value={opt.value}
-                            checked={isActive}
-                            onChange={() => setFormData({ ...formData, type: opt.value })}
-                            style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
-                          />
-                          <span style={{ color: isActive ? opt.color : 'var(--mute)' }}>{opt.icon}</span>
-                          <span style={{
-                            fontSize: 12,
-                            fontWeight: 700,
-                            color: isActive ? opt.color : 'var(--mute)',
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {opt.label}
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="label" htmlFor="debt-cat-desc">
-                    Deskripsi Kategori (Opsional)
-                  </label>
-                  <textarea
-                    id="debt-cat-desc"
-                    className="input"
-                    rows={3}
-                    placeholder="Keterangan singkat penggunaan kategori ini..."
-                    value={formData.description}
-                    onChange={e => setFormData({ ...formData, description: e.target.value })}
-                    style={{ resize: 'vertical' }}
+                    value={nameInput}
+                    onChange={e => setNameInput(e.target.value)}
                   />
                 </div>
               </div>
@@ -389,15 +308,16 @@ export default function DebtCategoriesClient() {
                   type="button"
                   onClick={() => setModalOpen(false)}
                   className="btn btn-secondary"
+                  disabled={saving}
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!formData.name.trim()}
+                  disabled={saving || !nameInput.trim()}
                 >
-                  <Check size={14} /> Simpan Kategori
+                  <Check size={14} /> {saving ? 'Menyimpan...' : 'Simpan Kategori'}
                 </button>
               </div>
             </form>

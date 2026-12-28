@@ -105,7 +105,27 @@ export async function GET(request: Request) {
       latest_payment: paymentsMap[p.id] || null,
     }))
 
-    return NextResponse.json({ registrations: enhancedRegistrations })
+    // Unfiltered counts so KPI cards stay accurate regardless of active filter tabs
+    const [pendingCountRes, approvedCountRes, subscribeCountRes, settingRowRes] = await Promise.all([
+      adminClient.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'owner').eq('approval_status', 'pending'),
+      adminClient.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'owner').eq('approval_status', 'approved'),
+      adminClient.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'owner').eq('registration_path', 'subscribe'),
+      adminClient.from('system_settings').select('value').eq('key', 'trial_duration_days').maybeSingle(),
+    ])
+    const parsedTrialDays = settingRowRes.data?.value !== undefined && settingRowRes.data?.value !== null
+      ? parseInt(String(settingRowRes.data.value), 10)
+      : 7
+    const trialDurationDays = Number.isFinite(parsedTrialDays) && parsedTrialDays > 0 ? parsedTrialDays : 7
+
+    return NextResponse.json({
+      registrations: enhancedRegistrations,
+      counts: {
+        pending: pendingCountRes.count ?? 0,
+        approved: approvedCountRes.count ?? 0,
+        subscribe: subscribeCountRes.count ?? 0,
+      },
+      trialDurationDays,
+    })
   } catch (error) {
     console.error('Unable to load pending registrations.', error)
     return NextResponse.json({ error: 'Daftar pendaftaran belum dapat dimuat.' }, { status: 500 })
@@ -163,7 +183,28 @@ export async function PATCH(request: Request) {
     const rejectionReasonText = typeof rejection_reason === 'string' && rejection_reason.trim()
       ? rejection_reason.trim()
       : null
-    const trialEndsAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
+
+    // Read configured trial duration from system_settings (fallback 7 days)
+    let trialDays = 7
+    try {
+      const { data: settingRow } = await adminClient
+        .from('system_settings')
+        .select('value')
+        .eq('key', 'trial_duration_days')
+        .maybeSingle()
+      if (settingRow?.value !== undefined && settingRow?.value !== null) {
+        const parsed = typeof settingRow.value === 'number'
+          ? settingRow.value
+          : parseInt(String(settingRow.value), 10)
+        if (Number.isFinite(parsed) && parsed > 0) {
+          trialDays = parsed
+        }
+      }
+    } catch {
+      trialDays = 7
+    }
+
+    const trialEndsAt = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000).toISOString()
 
     const approvalFields = action === 'approve'
       ? {
@@ -185,11 +226,13 @@ export async function PATCH(request: Request) {
         trial_ends_at: null,
       }
 
+    // State-transition guard: only pending registrations can be approved or rejected
     const { data, error } = await adminClient
       .from('profiles')
       .update(approvalFields)
       .eq('id', id)
       .eq('role', 'owner')
+      .eq('approval_status', 'pending')
       .select('id')
       .maybeSingle()
 
@@ -225,8 +268,9 @@ export async function PATCH(request: Request) {
       } else {
         try {
           const emailResult = await sendRegistrationApprovalEmail({
+            userId: existingUser.id,
             email: existingUser.email,
-            fullName: existingUser.full_name,
+            fullName: existingUser.full_name || 'Pemilik Bisnis',
             trialEndsAt,
           })
           approvalEmailSent = emailResult.sent

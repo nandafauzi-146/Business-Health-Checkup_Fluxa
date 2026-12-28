@@ -25,6 +25,8 @@ export async function POST(request: Request) {
     const password = input.password
     const role = input.role
 
+    const businessIdInput = typeof input.business_id === 'string' ? input.business_id.trim() : ''
+
     if (fullName.length < 2 || fullName.length > 120
       || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       || (phone && phone.length > 32)
@@ -34,13 +36,36 @@ export async function POST(request: Request) {
     }
 
     const admin = getSuperAdminServiceClient()
+    let resolvedBusinessId: string | null = null
+    if (role !== 'owner') {
+      if (businessIdInput) {
+        if (!idPattern.test(businessIdInput)) {
+          return NextResponse.json({ error: 'ID bisnis tidak valid.' }, { status: 400 })
+        }
+        const { data: biz } = await admin.from('businesses').select('id').eq('id', businessIdInput).maybeSingle()
+        if (!biz) {
+          return NextResponse.json({ error: 'Bisnis tujuan tidak ditemukan.' }, { status: 404 })
+        }
+        resolvedBusinessId = biz.id
+      } else {
+        return NextResponse.json({ error: 'Akun Admin/Kasir wajib ditautkan ke bisnis (business_id).' }, { status: 400 })
+      }
+    }
+
     const { data: authData, error: createError } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
       user_metadata: { full_name: fullName, phone: phone || null },
     })
-    if (createError) return NextResponse.json({ error: createError.message }, { status: 400 })
+    if (createError) {
+      console.error('Super Admin createUser failed:', createError.message)
+      const dup = /already|registered|exists/i.test(createError.message)
+      return NextResponse.json(
+        { error: dup ? 'Email sudah terdaftar di sistem.' : 'Akun gagal dibuat. Periksa kembali data input.' },
+        { status: 400 },
+      )
+    }
 
     const now = new Date()
     const isOwner = role === 'owner'
@@ -71,6 +96,7 @@ export async function POST(request: Request) {
       email,
       phone: phone || null,
       role,
+      ...(resolvedBusinessId ? { business_id: resolvedBusinessId } : {}),
       approval_status: 'approved',
       approved_at: now.toISOString(),
       reviewed_by: auth.actorId,
@@ -134,8 +160,8 @@ export async function GET(request: Request) {
     const users = await Promise.all((data ?? []).map(async (profile) => {
       const { data: authUser, error: authError } = await adminClient.auth.admin.getUserById(profile.id)
       if (authError) {
-        console.error('Unable to read auth state for listed user.', authError)
-        throw new Error('Status akun belum dapat diverifikasi.')
+        console.warn('Unable to read auth state for listed user (continuing gracefully):', profile.id, authError.message)
+        return { ...profile, isActive: false }
       }
       const bannedUntil = authUser?.user?.banned_until ?? null
       return { ...profile, isActive: !bannedUntil || new Date(bannedUntil).getTime() <= Date.now() }

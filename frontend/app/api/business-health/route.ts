@@ -1,7 +1,33 @@
-import { NextResponse } from 'next/server';
-import { evaluateBusinessHealth, generateAiHealthInsights } from '@intelligence/index';
-import { createClient } from '@/lib/supabase/server';
-import { loadOwnerBusinessHealthData } from '@/lib/business-health-data';
+import { NextResponse } from 'next/server'
+import { evaluateBusinessHealth, generateAiHealthInsights } from '@intelligence/index'
+import { createClient } from '@/lib/supabase/server'
+import { loadOwnerBusinessHealthData } from '@/lib/business-health-data'
+
+export const maxDuration = 30
+
+// Sliding-window per-user rate limit (10 checkups per 5 minutes)
+const CHECKUP_WINDOW_MS = 5 * 60 * 1000
+const CHECKUP_MAX_REQUESTS = 10
+const userRequestLog = new Map<string, number[]>()
+
+function isUserRateLimited(userId: string): boolean {
+  const now = Date.now()
+  if (userRequestLog.size > 500) {
+    for (const [k, list] of userRequestLog.entries()) {
+      const fresh = list.filter((ts) => now - ts < CHECKUP_WINDOW_MS)
+      if (fresh.length === 0) userRequestLog.delete(k)
+      else userRequestLog.set(k, fresh)
+    }
+  }
+  const timestamps = (userRequestLog.get(userId) ?? []).filter((ts) => now - ts < CHECKUP_WINDOW_MS)
+  if (timestamps.length >= CHECKUP_MAX_REQUESTS) {
+    userRequestLog.set(userId, timestamps)
+    return true
+  }
+  timestamps.push(now)
+  userRequestLog.set(userId, timestamps)
+  return false
+}
 
 export async function POST(request: Request) {
   try {
@@ -18,6 +44,22 @@ export async function POST(request: Request) {
     if (profileError) throw profileError
     if (profile.role !== 'owner' || profile.approval_status !== 'approved' || !profile.business_id) {
       return NextResponse.json({ error: 'Fitur ini hanya tersedia untuk Owner yang disetujui.' }, { status: 403 })
+    }
+
+    // Verifikasi akses trial/langganan aktif sebelum menjalankan diagnosis AI (cegah bypass saveToDb: false)
+    const { data: hasActiveAccess, error: accessError } = await supabase.rpc('is_owner')
+    if (accessError || !hasActiveAccess) {
+      return NextResponse.json(
+        { error: 'Masa akses aktif atau langganan Anda telah berakhir. Silakan perpanjang langganan terlebih dahulu.' },
+        { status: 403 }
+      )
+    }
+
+    if (isUserRateLimited(user.id)) {
+      return NextResponse.json(
+        { error: 'Terlalu banyak permintaan diagnosis dalam waktu singkat. Silakan tunggu beberapa menit.' },
+        { status: 429 }
+      )
     }
 
     let body: { period_start?: unknown; period_end?: unknown; saveToDb?: unknown }
@@ -42,17 +84,14 @@ export async function POST(request: Request) {
         businessId: profile.business_id,
         ownerName: profile.full_name || 'Pemilik',
       },
-      { periodStart: body.period_start, periodEnd: body.period_end }
+      { periodStart: body.period_start, periodEnd: body.period_end },
+      { includePastCheckups: false }
     )
 
-    // 1. Evaluasi rasio akuntansi & 6 dimensi
-    const diagnosis = evaluateBusinessHealth(input);
-
-    // 2. Hubungkan ke Google Gemini AI (atau fallback cerdas jika key belum ada)
-    const aiResult = await generateAiHealthInsights(input, diagnosis.metrics);
+    const diagnosis = evaluateBusinessHealth(input)
+    const aiResult = await generateAiHealthInsights(input, diagnosis.metrics)
 
     if (body.saveToDb !== false) {
-      // Riwayat ditulis ke tenant yang sama dengan sumber data analisis.
       const { error: saveError } = await supabase.from('checkups').insert({
         business_id: profile.business_id,
         period_start: input.period_start,
@@ -66,8 +105,8 @@ export async function POST(request: Request) {
         net_profit: diagnosis.metrics.net_profit,
         metrics: diagnosis.metrics,
         ai_recommendations: aiResult.insights,
-        created_by: user.id
-      });
+        created_by: user.id,
+      })
       if (saveError) throw saveError
     }
 
@@ -78,14 +117,16 @@ export async function POST(request: Request) {
         ai_insights: aiResult.insights,
         source: aiResult.source,
         model: aiResult.model,
-        error: aiResult.error
+        notice: aiResult.source === 'heuristic_engine'
+          ? 'Menampilkan analisis rasio akuntansi deterministik.'
+          : undefined,
       },
-    });
+    })
   } catch (error: unknown) {
-    console.error('Error calculating business health:', error);
+    console.error('Error calculating business health:', error)
     return NextResponse.json(
       { error: 'Diagnosis kesehatan bisnis belum dapat dibuat. Silakan coba lagi.' },
       { status: 500 }
-    );
+    )
   }
 }

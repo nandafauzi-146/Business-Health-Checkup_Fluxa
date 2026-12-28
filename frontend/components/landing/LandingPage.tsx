@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import {
   ArrowRight,
   BarChart3,
@@ -251,154 +251,6 @@ function ExampleChart() {
   )
 }
 
-interface MobileCardItem {
-  number?: string
-  icon: string
-  title: string
-  description: string
-  label?: string
-  detail?: string
-}
-
-function getConciseDetail(item: MobileCardItem, fallbackIndex: number): string {
-  if (item.detail && item.detail !== 'Operasional · Bisnis · Insight') {
-    return item.detail
-  }
-  const featureShort: Record<string, string> = {
-    '01': 'Transaksi · Kasir & Shift',
-    '02': 'Laporan · Omzet & Laba',
-    '03': 'Analisis Bisnis · Skor AI',
-    '04': 'Inventaris · Stok & Mutasi',
-    '05': 'Keuangan · Kas & Piutang',
-    '06': 'Manajemen Tim · Hak Akses',
-  }
-  return featureShort[item.number || `0${fallbackIndex + 1}`] || item.label || 'Operasional'
-}
-
-function MobilePairsList({
-  items,
-  defaultIcon = Sparkles,
-}: {
-  items: MobileCardItem[]
-  defaultIcon?: LucideIcon
-}) {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null)
-
-  const pairs: Array<[MobileCardItem, MobileCardItem | undefined]> = []
-  for (let i = 0; i < items.length; i += 2) {
-    pairs.push([items[i], items[i + 1]])
-  }
-
-  const toggleExpand = (idx: number) => {
-    setExpandedIdx(prev => prev === idx ? null : idx)
-  }
-
-  return (
-    <div className={styles.mobilePairsList} aria-label="Mobile paired containers">
-      {pairs.map(([col1, col2], pIdx) => {
-        const idx1 = pIdx * 2
-        const isExpanded1 = expandedIdx === idx1
-        const Icon1 = resolveIcon(col1.icon, defaultIcon)
-        const num1 = col1.number || `0${idx1 + 1}`
-        const detail1 = getConciseDetail(col1, idx1)
-
-        const idx2 = pIdx * 2 + 1
-        const isExpanded2 = expandedIdx === idx2
-        const Icon2 = col2 ? resolveIcon(col2.icon, defaultIcon) : null
-        const num2 = col2 ? (col2.number || `0${idx2 + 1}`) : ''
-        const detail2 = col2 ? getConciseDetail(col2, idx2) : ''
-
-        return (
-          <div className={styles.mobilePairCard} key={pIdx}>
-            {/* Column 1 */}
-            <article
-              className={`${styles.mobilePairCol}${isExpanded1 ? ` ${styles.mobilePairColExpanded}` : ''}`}
-              onClick={() => toggleExpand(idx1)}
-              role="button"
-              tabIndex={0}
-              aria-expanded={isExpanded1}
-              aria-label={`Kartu ${num1}: ${col1.title}. Ketuk untuk ${isExpanded1 ? 'tutup' : 'baca selengkapnya'}`}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  toggleExpand(idx1)
-                }
-              }}
-            >
-              <div className={styles.mobileColTop}>
-                <span className={styles.mobileColNumber}>{num1}</span>
-                <span className={`${styles.mobileExpandIcon}${isExpanded1 ? ` ${styles.mobileExpandIconRotated}` : ''}`} aria-hidden="true">
-                  <ChevronDown size={12} />
-                </span>
-              </div>
-              <div className={styles.mobileColNotch} aria-hidden="true">
-                <div className={styles.mobileNotchDish}>
-                  <div className={styles.mobileNotchGlow} />
-                  <div className={styles.mobileIconBadge}>
-                    <Icon1 size={14} strokeWidth={2.2} />
-                  </div>
-                </div>
-              </div>
-              <h3 className={styles.mobileColTitle}>{col1.title}</h3>
-              <p className={`${styles.mobileColDescription}${isExpanded1 ? ` ${styles.mobileColDescriptionExpanded}` : ''}`}>
-                {col1.description}
-              </p>
-              <div className={`${styles.mobileColMeta}${isExpanded1 ? ` ${styles.mobileColMetaExpanded}` : ''}`}>
-                <Clock3 size={10} className={styles.mobileMetaClock} />
-                <span>{detail1}</span>
-              </div>
-            </article>
-
-            {/* Subtle Vertical Divider */}
-            {col2 && <div className={styles.mobilePairDivider} aria-hidden="true" />}
-
-            {/* Column 2 */}
-            {col2 && (
-              <article
-                className={`${styles.mobilePairCol}${isExpanded2 ? ` ${styles.mobilePairColExpanded}` : ''}`}
-                onClick={() => toggleExpand(idx2)}
-                role="button"
-                tabIndex={0}
-                aria-expanded={isExpanded2}
-                aria-label={`Kartu ${num2}: ${col2.title}. Ketuk untuk ${isExpanded2 ? 'tutup' : 'baca selengkapnya'}`}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    toggleExpand(idx2)
-                  }
-                }}
-              >
-                <div className={styles.mobileColTop}>
-                  <span className={styles.mobileColNumber}>{num2}</span>
-                  <span className={`${styles.mobileExpandIcon}${isExpanded2 ? ` ${styles.mobileExpandIconRotated}` : ''}`} aria-hidden="true">
-                    <ChevronDown size={12} />
-                  </span>
-                </div>
-                <div className={styles.mobileColNotch} aria-hidden="true">
-                  <div className={styles.mobileNotchDish}>
-                    <div className={styles.mobileNotchGlow} />
-                    <div className={styles.mobileIconBadge}>
-                      {Icon2 && <Icon2 size={14} strokeWidth={2.2} />}
-                    </div>
-                  </div>
-                </div>
-                <h3 className={styles.mobileColTitle}>{col2.title}</h3>
-                <p className={`${styles.mobileColDescription}${isExpanded2 ? ` ${styles.mobileColDescriptionExpanded}` : ''}`}>
-                  {col2.description}
-                </p>
-                <div className={`${styles.mobileColMeta}${isExpanded2 ? ` ${styles.mobileColMetaExpanded}` : ''}`}>
-                  <Clock3 size={10} className={styles.mobileMetaClock} />
-                  <span>{detail2}</span>
-                </div>
-              </article>
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 export default function LandingPage({ content }: { content?: LandingCMSContent }) {
   const router = useRouter()
   const { isDark, setPreference } = useTheme()
@@ -406,29 +258,43 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
   const [isLeaving, setIsLeaving] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showTermsModal, setShowTermsModal] = useState(false)
+  const navTimeoutRef = useRef<number | null>(null)
 
   const cms = content || (defaultContent as unknown as LandingCMSContent)
   const [selectedPlan, setSelectedPlan] = useState<string>(() => {
-    const pkgs = content?.pricing?.packages || defaultPackages
+    const pkgs = Array.isArray(content?.pricing?.packages) ? content.pricing.packages : defaultPackages
     const featured = pkgs.find(p => p.featured)
     return featured ? featured.name : 'Growth'
   })
 
+  const rawWhatsappDigits = (cms.contact?.whatsappNumber || '').replace(/\D/g, '')
+  const whatsappDigits = rawWhatsappDigits || '628980148297'
+
   const getPlanWhatsappUrl = (planName: string) => {
-    const phone = (cms.contact?.whatsappNumber || '628980148297').replace(/\D/g, '')
     const msg = `Halo tim Fluxa, saya tertarik dengan paket ${planName}. Mohon informasi lebih lanjut mengenai detail harga dan cara aktivasinya. Terima kasih.`
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+    return `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(msg)}`
   }
 
-  const whatsappUrl = `https://wa.me/${(cms.contact?.whatsappNumber || '628980148297').replace(/\D/g, '')}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
-  const featuresList = cms.features || []
-  const stepsList = cms.steps || []
-  const faqsList = cms.faqs || []
+  const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
+  const featuresList = Array.isArray(cms.features) ? cms.features : []
+  const stepsList = Array.isArray(cms.steps) ? cms.steps : []
+  const faqsList = Array.isArray(cms.faqs) ? cms.faqs : []
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const timeout = window.setTimeout(() => setIntroActive(false), reduceMotion ? 0 : 2100)
     return () => window.clearTimeout(timeout)
+  }, [])
+
+  useEffect(() => {
+    const handlePageShow = () => setIsLeaving(false)
+    window.addEventListener('pageshow', handlePageShow)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+      if (navTimeoutRef.current !== null) {
+        window.clearTimeout(navTimeoutRef.current)
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -441,28 +307,28 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  useLayoutEffect(() => {
-    if (!window.location.hash) return
-
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${window.location.search}`,
-    )
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-  }, [])
-
   function handlePageClick(event: MouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return
 
     const anchor = event.target.closest('a')
     if (!anchor || anchor.target === '_blank' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
 
-    const destination = new URL(anchor.href, window.location.href)
+    let destination: URL
+    try {
+      destination = new URL(anchor.href, window.location.href)
+    } catch {
+      return
+    }
     if (destination.origin !== window.location.origin) return
 
     if (destination.pathname === window.location.pathname && destination.hash) {
-      const target = document.getElementById(decodeURIComponent(destination.hash.slice(1)))
+      let targetId = ''
+      try {
+        targetId = decodeURIComponent(destination.hash.slice(1))
+      } catch {
+        return
+      }
+      const target = document.getElementById(targetId)
       if (!target) return
 
       event.preventDefault()
@@ -482,7 +348,13 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
 
     setIsLeaving(true)
     setMobileMenuOpen(false)
-    window.setTimeout(() => router.push(`${destination.pathname}${destination.search}${destination.hash}`), 420)
+    if (navTimeoutRef.current !== null) {
+      window.clearTimeout(navTimeoutRef.current)
+    }
+    navTimeoutRef.current = window.setTimeout(() => {
+      navTimeoutRef.current = null
+      router.push(`${destination.pathname}${destination.search}${destination.hash}`)
+    }, 420)
   }
 
   return (

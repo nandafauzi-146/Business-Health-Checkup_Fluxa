@@ -108,44 +108,49 @@ export default function SalesHistoryClient({ initialSales }: { initialSales: Sal
       try {
         setLoadingMonth(true)
         const [year, month] = selectedMonth.split('-').map(Number)
-        const startISO = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0)).toISOString()
-        const endISO = new Date(Date.UTC(year, month, 1, 0, 0, 0)).toISOString()
+        const nextMonthYear = month === 12 ? year + 1 : year
+        const nextMonth = month === 12 ? 1 : month + 1
+        const startISO = new Date(`${year}-${String(month).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
+        const endISO = new Date(`${nextMonthYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
 
-        const [salesRes, refundsRes] = await Promise.all([
-          supabase
-            .from('sales')
-            .select(`
+        const salesRes = await supabase
+          .from('sales')
+          .select(`
+            id,
+            invoice_number,
+            created_at,
+            payment_method,
+            total_amount,
+            discount,
+            final_amount,
+            status,
+            void_reason,
+            voided_at,
+            profiles:cashier_id (full_name),
+            sale_items (
               id,
-              invoice_number,
-              created_at,
-              payment_method,
-              total_amount,
-              discount,
-              final_amount,
-              status,
-              void_reason,
-              voided_at,
-              profiles:cashier_id (full_name),
-              sale_items (
-                id,
-                quantity,
-                unit_price,
-                subtotal,
-                products (name)
-              )
-            `)
-            .gte('created_at', startISO)
-            .lt('created_at', endISO)
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('refund_requests')
-            .select('sale_id, status, created_at, reviewer:reviewed_by(full_name)')
-        ])
+              quantity,
+              unit_price,
+              subtotal,
+              products (name)
+            )
+          `)
+          .gte('created_at', startISO)
+          .lt('created_at', endISO)
+          .order('created_at', { ascending: false })
 
         if (salesRes.error) {
           console.error('Error fetching sales history for month:', salesRes.error)
           return
         }
+
+        const saleIds = (salesRes.data || []).map((s: any) => s.id)
+        const refundsRes = saleIds.length > 0
+          ? await supabase
+              .from('refund_requests')
+              .select('sale_id, status, created_at, reviewer:reviewed_by(full_name)')
+              .in('sale_id', saleIds.slice(0, 200))
+          : { data: [], error: null }
 
         const refundMap = new Map((refundsRes.data || []).map((r: any) => [
           r.sale_id,
@@ -258,7 +263,12 @@ export default function SalesHistoryClient({ initialSales }: { initialSales: Sal
   }
 
   const stats = useMemo(() => {
-    const monthSales = sales.filter(s => !s.created_at || s.created_at.slice(0, 7) === selectedMonth)
+    const wibMonthFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+    })
+    const monthSales = sales.filter(s => !s.created_at || wibMonthFormatter.format(new Date(s.created_at)).slice(0, 7) === selectedMonth)
     const totalCount = monthSales.length
     const completed = monthSales.filter(s => s.status === 'completed')
     const totalRevenue = completed.reduce((sum, s) => sum + (s.final_amount || 0), 0)
@@ -279,9 +289,14 @@ export default function SalesHistoryClient({ initialSales }: { initialSales: Sal
   }, [sales, selectedMonth])
 
   const filteredSales = useMemo(() => {
+    const wibMonthFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+    })
     return sales.filter(s => {
-      // Filter periode bulan
-      if (s.created_at && s.created_at.slice(0, 7) !== selectedMonth) return false
+      // Filter periode bulan dalam WIB (Asia/Jakarta)
+      if (s.created_at && wibMonthFormatter.format(new Date(s.created_at)).slice(0, 7) !== selectedMonth) return false
 
       const q = search.trim().toLowerCase()
       const matchesSearch = !q ||

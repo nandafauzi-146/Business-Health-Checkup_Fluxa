@@ -147,8 +147,10 @@ export default function ShiftClient({
       try {
         setLoadingMonth(true)
         const [year, month] = selectedMonth.split('-').map(Number)
-        const startISO = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0)).toISOString()
-        const endISO = new Date(Date.UTC(year, month, 1, 0, 0, 0)).toISOString()
+        const nextMonthYear = month === 12 ? year + 1 : year
+        const nextMonth = month === 12 ? 1 : month + 1
+        const startISO = new Date(`${year}-${String(month).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
+        const endISO = new Date(`${nextMonthYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
 
         const [shiftsRes, profilesRes] = await Promise.all([
           supabase
@@ -299,23 +301,41 @@ export default function ShiftClient({
     setTimeout(() => setToast(''), 2500)
   }
 
-  const handleShiftClosed = (closedShiftId: string) => {
+  const handleShiftClosed = async (closedShiftId: string) => {
     const target = allActive.find(s => s.id === closedShiftId)
     setAllActive(prev => prev.filter(s => s.id !== closedShiftId))
     if (activeShift?.id === closedShiftId) {
       setActiveShift(null)
     }
 
-    if (target) {
+    const { data: closedRow } = await supabase
+      .from('shifts')
+      .select('id, cashier_id, opened_at, closed_at, initial_cash, expected_cash, final_cash, difference, note, status')
+      .eq('id', closedShiftId)
+      .maybeSingle()
+
+    if (closedRow) {
+      const closedRecord: ShiftItem = {
+        id: closedRow.id,
+        cashier_id: closedRow.cashier_id,
+        cashier_name: target?.cashier_name || 'Kasir',
+        opened_at: closedRow.opened_at,
+        closed_at: closedRow.closed_at,
+        initial_cash: closedRow.initial_cash || 0,
+        expected_cash: closedRow.expected_cash || 0,
+        final_cash: closedRow.final_cash || 0,
+        difference: closedRow.difference || 0,
+        note: closedRow.note,
+        status: closedRow.status,
+      }
+      setRecentShifts(prev => [closedRecord, ...prev.filter(s => s.id !== closedShiftId)])
+    } else if (target) {
       const closedRecord: ShiftItem = {
         ...target,
         closed_at: new Date().toISOString(),
         status: 'closed',
-        final_cash: target.expected_cash || target.initial_cash,
-        difference: 0,
-        note: 'Ditutup melalui rekonsiliasi manual oleh ' + role
       }
-      setRecentShifts(prev => [closedRecord, ...prev])
+      setRecentShifts(prev => [closedRecord, ...prev.filter(s => s.id !== closedShiftId)])
     }
 
     showToast('Shift berhasil ditutup dan direkonsiliasi!')
@@ -351,11 +371,19 @@ export default function ShiftClient({
     }
   }, [allActive, recentShifts])
 
-  // Filter daftar riwayat shift berdasarkan periode bulan, tab, dan pencarian
+  // Filter daftar riwayat shift berdasarkan periode bulan (WIB), tab, dan pencarian
   const filteredShifts = useMemo(() => {
+    const wibMonthFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+    })
     return recentShifts.filter(s => {
-      // Filter periode bulan
-      if (s.opened_at && s.opened_at.slice(0, 7) !== selectedMonth) return false
+      // Filter periode bulan dalam WIB (Asia/Jakarta)
+      if (s.opened_at) {
+        const openedMonthWib = wibMonthFormatter.format(new Date(s.opened_at)).slice(0, 7)
+        if (openedMonthWib !== selectedMonth) return false
+      }
 
       // Tab filter
       if (filterTab === 'closed' && s.status !== 'closed') return false
@@ -605,7 +633,7 @@ export default function ShiftClient({
             gap: 16
           }}>
             {allActive.map(shift => {
-              const estimatedSysCash = shift.expected_cash || (shift.initial_cash + 2750000)
+              const estimatedSysCash = shift.expected_cash ?? shift.initial_cash
               const duration = calculateDuration(shift.opened_at)
 
               return (

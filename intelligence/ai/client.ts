@@ -1,12 +1,12 @@
 /**
  * intelligence/ai/client.ts
- * AI Advisor client wrapper.
- * Menghubungkan data transaksi & rasio finansial riil ke Google Gemini AI asli.
+ * AI Advisor client wrapper untuk Business Health Checkup.
  */
 
 import { FinancialHealthInput, FinancialHealthMetrics } from '../services/business-health/types';
 import { buildDiagnosticPrompt, BUSINESS_HEALTH_SYSTEM_PROMPT } from './prompts';
 import { normalizeAiResponseText } from './normalize-text';
+import { callGeminiText } from './gemini';
 
 export interface AiDiagnosisResponse {
   insights: string;
@@ -24,73 +24,32 @@ export async function generateAiHealthInsights(
   const prompt = buildDiagnosticPrompt(input, metrics);
 
   if (apiKey) {
-    const candidateModels = [
-      'gemini-3.5-flash-lite',
-      'gemini-flash-lite-latest',
-      'gemini-3.5-flash',
-      'gemini-3-flash-preview',
-    ];
-    let lastError: any = null;
+    const result = await callGeminiText({
+      apiKey,
+      systemInstruction: BUSINESS_HEALTH_SYSTEM_PROMPT,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      temperature: 0.4,
+      maxOutputTokens: 3072,
+      totalBudgetMs: 18_000,
+      perAttemptTimeoutMs: 10_000,
+    });
 
-    for (const model of candidateModels) {
-      try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey.trim()}`;
-
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: BUSINESS_HEALTH_SYSTEM_PROMPT }],
-            },
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: prompt }],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 4096,
-            },
-          }),
-          signal: AbortSignal.timeout(12000),
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          console.warn(`Gemini API ${model} returned error:`, errorData);
-          lastError = new Error(errorData.error?.message || `HTTP ${response.status}`);
-          continue; // coba model berikutnya
-        }
-
-        const result = await response.json();
-        const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        if (generatedText && generatedText.trim().length > 0) {
-          return {
-            insights: normalizeAiResponseText(generatedText),
-            source: 'ai_llm',
-            model: 'FluxAI Intelligence Engine (Live API)',
-          };
-        }
-      } catch (err: any) {
-        lastError = err;
-        continue;
-      }
+    if (result.ok && result.text) {
+      return {
+        insights: normalizeAiResponseText(result.text),
+        source: 'ai_llm',
+        model: 'FluxAI Intelligence Engine (Live API)',
+      };
     }
 
-    console.warn('All AI candidate models failed:', lastError?.message);
+    console.warn('All AI candidate models failed in business-health:', result.errorMessage);
     return {
       insights: generateDeterministicNarrative(input, metrics),
       source: 'heuristic_engine',
-      error: `AI Service: ${lastError?.message || 'Gagal memanggil model'}. Menampilkan analisis rasio akuntansi deterministik.`,
+      error: 'Layanan AI sedang sibuk. Menampilkan analisis rasio akuntansi deterministik.',
     };
   }
 
-  // Jika API Key belum diatur di env atau parameter
   return {
     insights: generateDeterministicNarrative(input, metrics),
     source: 'heuristic_engine',
@@ -104,15 +63,19 @@ function generateDeterministicNarrative(input: FinancialHealthInput, metrics: Fi
     ? `Profitabilitas bisnis solid dengan margin bersih ${metrics.net_margin_pct}% (Laba Bersih Rp ${metrics.net_profit.toLocaleString('id-ID')}).`
     : `Margin bersih tercatat ${metrics.net_margin_pct}%, tergolong tipis untuk menghadapi fluktuasi biaya operasional.`;
 
-  const cashNote = metrics.cash_runway_months >= 3
-    ? `Cadangan kas riil Rp ${input.cash_on_hand.toLocaleString('id-ID')} mencukupi untuk operasional ${metrics.cash_runway_months} bulan ke depan.`
-    : `Peringatan kas: Cadangan kas hanya bertahan ${metrics.cash_runway_months} bulan tanpa adanya omzet masuk.`;
+  const cashNote = input.cash_on_hand <= 0
+    ? 'Saldo kas tercatat Rp 0. Pastikan pencatatan shift kasir aktif atau perbarui kas operasional toko.'
+    : metrics.cash_runway_months >= 3
+      ? `Cadangan kas riil Rp ${input.cash_on_hand.toLocaleString('id-ID')} mencukupi untuk operasional ${metrics.cash_runway_months} bulan ke depan.`
+      : `Peringatan kas: Cadangan kas hanya bertahan ${metrics.cash_runway_months} bulan tanpa adanya omzet masuk.`;
 
-  const debtNote = input.receivables > input.cash_on_hand
-    ? `Perhatian piutang: Kasbon pelanggan (Rp ${input.receivables.toLocaleString('id-ID')}) melampaui kas fisik yang tersedia.`
-    : `Rasio piutang pelanggan terkendali di bawah saldo kas aktif.`;
+  const debtNote = input.payables > input.cash_on_hand
+    ? `Perhatian utang usaha: Kewajiban ke supplier/vendor (Rp ${input.payables.toLocaleString('id-ID')}) melampaui saldo kas tersedia.`
+    : input.receivables > input.cash_on_hand && input.receivables > 0
+      ? `Perhatian piutang: Piutang usaha (Rp ${input.receivables.toLocaleString('id-ID')}) melampaui kas fisik yang tersedia.`
+      : 'Rasio utang dan piutang usaha terkendali terhadap saldo kas aktif.';
 
-  return `Berdasarkan data pembukuan & transaksi riil dari sistem kasir, bisnis Anda saat ini berada di **${statusLabel}** dengan skor komposit **${metrics.health_score}/100**.
+  return `Berdasarkan data pembukuan dan transaksi riil dari sistem kasir, bisnis Anda saat ini berada di **${statusLabel}** dengan skor komposit **${metrics.health_score}/100**.
 
 **Temuan Utama Kondisi Keuangan:**
 - ${marginNote}
@@ -121,7 +84,7 @@ function generateDeterministicNarrative(input: FinancialHealthInput, metrics: Fi
 - Aset persediaan produk di toko bernilai Rp ${input.inventory_value.toLocaleString('id-ID')}.
 
 **Rekomendasi Rencana Aksi Minggu Ini:**
-1. **Amankan Kas:** ${metrics.cash_runway_months < 3 ? 'Prioritaskan penagihan piutang kasbon jatuh tempo untuk menambah likuiditas darurat.' : 'Alokasikan 15% dari keuntungan ke rekening dana darurat bisnis.'}
+1. **Amankan Kas:** ${metrics.cash_runway_months < 3 ? 'Prioritaskan penagihan piutang jatuh tempo dan jadwalkan pembayaran utang secara bertahap.' : 'Alokasikan 15% dari keuntungan ke rekening dana darurat bisnis.'}
 2. **Efisiensi Beban:** Evaluasi pos beban operasional (Rp ${input.operating_expenses.toLocaleString('id-ID')}) untuk memangkas pengeluaran yang tidak mendukung omzet.
 3. **Optimasi Stok:** Pastikan tidak ada penumpukan barang lambat laku (slow-moving) agar modal kerja tidak mengendap di gudang.`;
 }

@@ -20,6 +20,16 @@ const STARTER_QUESTIONS = [
   'Apa yang harus saya lakukan untuk meningkatkan omzet?',
 ]
 
+function renderBoldText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
 function FormattedMessage({ text }: { text: string }) {
   const lines = normalizeAiResponseText(text).split('\n')
   return (
@@ -43,7 +53,7 @@ function FormattedMessage({ text }: { text: string }) {
           return (
             <div key={idx} style={{ display: 'flex', gap: 7, alignItems: 'flex-start' }}>
               <span style={{ color: 'var(--acc)', fontWeight: 700, marginTop: 1, flexShrink: 0 }}>•</span>
-              <span dangerouslySetInnerHTML={{ __html: content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+              <span>{renderBoldText(content)}</span>
             </div>
           )
         }
@@ -52,13 +62,12 @@ function FormattedMessage({ text }: { text: string }) {
           if (match) return (
             <div key={idx} style={{ display: 'flex', gap: 7, alignItems: 'flex-start' }}>
               <span style={{ color: 'var(--acc)', fontWeight: 700, flexShrink: 0, minWidth: 18 }}>{match[1]}</span>
-              <span dangerouslySetInnerHTML={{ __html: match[2].replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+              <span>{renderBoldText(match[2])}</span>
             </div>
           )
         }
         return (
-          <p key={idx} style={{ margin: 0 }}
-            dangerouslySetInnerHTML={{ __html: trimmed.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+          <p key={idx} style={{ margin: 0 }}>{renderBoldText(trimmed)}</p>
         )
       })}
     </div>
@@ -100,13 +109,17 @@ export default function ChatAI() {
     setMessages(newMessages)
 
     try {
+      const sliced = newMessages.slice(-20)
+      const firstUserIdx = sliced.findIndex(m => m.role === 'user')
+      const payloadMessages = firstUserIdx >= 0 ? sliced.slice(firstUserIdx) : [userMsg]
+
       const res = await fetch('/api/chat-ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: newMessages.map(m => ({ role: m.role, content: m.content })) }),
+        body: JSON.stringify({ messages: payloadMessages.map(m => ({ role: m.role, content: m.content })) }),
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
 
       if (!res.ok || data.error) {
         setMessages(prev => [...prev, {

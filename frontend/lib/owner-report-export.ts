@@ -88,6 +88,17 @@ function download(content: BlobPart, type: string, fileName: string) {
 }
 
 function formattedValue(value: ReportValue, column?: ReportColumn) {
+  if (typeof value === 'number') {
+    if (column?.format === 'currency') {
+      return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value)
+    }
+    if (column?.format === 'percent') {
+      return `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)}%`
+    }
+    if (column?.format === 'number') {
+      return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(value)
+    }
+  }
   if ((column?.format === 'date' || column?.format === 'date-time') && value) {
     const date = new Date(String(value))
     if (!Number.isNaN(date.getTime())) {
@@ -242,6 +253,18 @@ function styleWorksheetTable(
     cell.border = { bottom: { style: 'thin', color: { argb: 'FF0F172A' } } }
   })
 
+  columns.forEach((column, index) => {
+    const valuesLength = rows.reduce((max, row) => Math.max(max, String(row[column.key] ?? '').length), column.header.length)
+    const worksheetColumn = worksheet.getColumn(index + 1)
+    worksheetColumn.width = Math.min(Math.max(valuesLength + 2, 12), column.format === 'date-time' ? 23 : 42)
+    if (column.format === 'currency') worksheetColumn.numFmt = '"Rp" #,##0;[Red]-"Rp" #,##0'
+    if (column.format === 'number') worksheetColumn.numFmt = '#,##0.##'
+    if (column.format === 'percent') worksheetColumn.numFmt = '0.0"%"'
+    if (column.format === 'date') worksheetColumn.numFmt = 'dd mmm yyyy'
+    if (column.format === 'date-time') worksheetColumn.numFmt = 'dd mmm yyyy hh:mm:ss'
+    if (column.format === 'time') worksheetColumn.numFmt = 'hh:mm:ss'
+  })
+
   rows.forEach((row, rowIndex) => {
     worksheet.addRow(columns.map((column) => {
       const value = row[column.key] ?? null
@@ -260,18 +283,6 @@ function styleWorksheetTable(
       return Math.max(maxLines, lines)
     }, 1)
     worksheet.getRow(headerRowNumber + rowIndex + 1).height = Math.min(rowHeight * 15, 240)
-  })
-
-  columns.forEach((column, index) => {
-    const valuesLength = rows.reduce((max, row) => Math.max(max, String(row[column.key] ?? '').length), column.header.length)
-    const worksheetColumn = worksheet.getColumn(index + 1)
-    worksheetColumn.width = Math.min(Math.max(valuesLength + 2, 12), column.format === 'date-time' ? 23 : 42)
-    if (column.format === 'currency') worksheetColumn.numFmt = '"Rp" #,##0;[Red]-"Rp" #,##0'
-    if (column.format === 'number') worksheetColumn.numFmt = '#,##0.##'
-    if (column.format === 'percent') worksheetColumn.numFmt = '0.0%'
-    if (column.format === 'date') worksheetColumn.numFmt = 'dd mmm yyyy'
-    if (column.format === 'date-time') worksheetColumn.numFmt = 'dd mmm yyyy hh:mm:ss'
-    if (column.format === 'time') worksheetColumn.numFmt = 'hh:mm:ss'
   })
 
   worksheet.autoFilter = {
@@ -319,7 +330,7 @@ function writeActivityWorkbook(
   summarySheet.addRow(['Tanggal pembuatan', createdAt])
   summarySheet.addRow([])
   summarySheet.addRow(['Ringkasan Aktivitas', ''])
-  summarySheet.getRow(6).font = { bold: true, color: { argb: 'FF1D4ED8' } }
+  summarySheet.getRow(7).font = { bold: true, color: { argb: 'FF1D4ED8' } }
   for (const item of report.summary) {
     const row = summarySheet.addRow([item.label, item.value])
     if (item.format === 'number') row.getCell(2).numFmt = '#,##0.##'
@@ -436,17 +447,22 @@ export async function exportReportExcel(report: OwnerReport) {
   for (const row of report.rows) {
     detailSheet.addRow(report.columns.map((column) => {
       const value = row[column.key] ?? null
-      return column.format === 'date' && typeof value === 'string' ? spreadsheetDate(value) : value
+      return (column.format === 'date' || column.format === 'date-time' || column.format === 'time')
+        && typeof value === 'string'
+        ? spreadsheetDate(value)
+        : value
     }))
   }
   report.columns.forEach((column, index) => {
     const valuesLength = report.rows.reduce((max, row) => Math.max(max, String(row[column.key] ?? '').length), column.header.length)
     const worksheetColumn = detailSheet.getColumn(index + 1)
-    worksheetColumn.width = Math.min(Math.max(valuesLength + 2, 12), 42)
+    worksheetColumn.width = Math.min(Math.max(valuesLength + 2, 12), column.format === 'date-time' ? 23 : 42)
     if (column.format === 'currency') worksheetColumn.numFmt = '"Rp" #,##0;[Red]-"Rp" #,##0'
     if (column.format === 'number') worksheetColumn.numFmt = '#,##0.##'
-    if (column.format === 'percent') worksheetColumn.numFmt = '0.0%'
-    if (column.format === 'date') worksheetColumn.numFmt = 'dd mmm yyyy hh:mm'
+    if (column.format === 'percent') worksheetColumn.numFmt = '0.0"%"'
+    if (column.format === 'date') worksheetColumn.numFmt = 'dd mmm yyyy'
+    if (column.format === 'date-time') worksheetColumn.numFmt = 'dd mmm yyyy hh:mm:ss'
+    if (column.format === 'time') worksheetColumn.numFmt = 'hh:mm:ss'
   })
   detailSheet.autoFilter = {
     from: { row: 6, column: 1 },

@@ -1,19 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
+import { getSupabaseAdminClient } from '@backend/index'
 import {
+  fetchMidtransQrImageBytes,
   fetchMidtransTransactionStatus,
   getMidtransConfig,
-  midtransAuthorization,
 } from '@/lib/midtrans'
 import { generateQrSvg } from '@/lib/qr-generator'
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !serviceKey) throw new Error('Konfigurasi Supabase server belum lengkap.')
-  return createSupabaseAdminClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+const SVG_SECURITY_HEADERS = {
+  'Content-Type': 'image/svg+xml; charset=utf-8',
+  'Cache-Control': 'private, no-store',
+  'Content-Security-Policy': "default-src 'none'; sandbox",
+  'X-Content-Type-Options': 'nosniff',
 }
 
 /**
@@ -30,12 +28,12 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
-    const orderId = searchParams.get('order_id') || searchParams.get('orderId')
-    if (!orderId) {
-      return new Response('Order ID required', { status: 400 })
+    const orderId = (searchParams.get('order_id') || searchParams.get('orderId') || '').trim()
+    if (!orderId || !/^FLX-[0-9a-zA-Z_-]+$/i.test(orderId)) {
+      return new Response('Invalid Order ID', { status: 400 })
     }
 
-    const admin = getServiceClient()
+    const admin = getSupabaseAdminClient()
     const { data: payment, error: paymentError } = await admin
       .from('subscription_payments')
       .select('id, order_id, owner_id, status, expires_at, snap_token')
@@ -46,24 +44,27 @@ export async function GET(request: Request) {
       return new Response('Payment not found', { status: 404 })
     }
 
-    // Security check: only the owner or super_admin can view this payment QR code
+    // Security check: only the owner or an approved super_admin can view this payment QR code
     if (payment.owner_id !== user.id) {
-      const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
-      if (profile?.role !== 'super_admin') {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, approval_status')
+        .eq('id', user.id)
+        .maybeSingle()
+      if (profile?.role !== 'super_admin' || profile?.approval_status !== 'approved') {
         return new Response('Forbidden', { status: 403 })
       }
     }
 
-    // 1. Direct fast path: If snap_token has stored raw EMVCo QRIS (prefixed with qris:), render SVG immediately!
+    if (payment.status !== 'pending') {
+      return new Response('QR code is no longer active for this payment', { status: 410 })
+    }
+
+    // 1. Direct fast path: If snap_token has stored raw EMVCo QRIS (prefixed with qris:), render SVG immediately
     if (payment.snap_token?.startsWith('qris:')) {
       const rawQr = payment.snap_token.slice(5)
       const svg = generateQrSvg(rawQr)
-      return new Response(svg, {
-        headers: {
-          'Content-Type': 'image/svg+xml; charset=utf-8',
-          'Cache-Control': 'public, max-age=86400',
-        },
-      })
+      return new Response(svg, { headers: SVG_SECURITY_HEADERS })
     }
 
     let config: ReturnType<typeof getMidtransConfig>
@@ -84,23 +85,16 @@ export async function GET(request: Request) {
       (a) => a.name === 'generate-qr-code' && typeof a.url === 'string'
     )
 
-    // Primary: fetch PNG directly from Midtrans endpoint using Server Key
+    // Primary: fetch PNG directly from validated Midtrans endpoint using Server Key
     if (generateQr && typeof generateQr.url === 'string') {
       try {
-        const qrRes = await fetch(generateQr.url, {
-          headers: {
-            Authorization: midtransAuthorization(config.serverKey),
-            Accept: 'image/png, image/*, */*',
-          },
-          cache: 'no-store',
-        })
-        if (qrRes.ok) {
-          const buffer = await qrRes.arrayBuffer()
-          const contentType = qrRes.headers.get('content-type') || 'image/png'
-          return new Response(buffer, {
+        const fetched = await fetchMidtransQrImageBytes(generateQr.url, config)
+        if (fetched) {
+          return new Response(fetched.buffer, {
             headers: {
-              'Content-Type': contentType,
-              'Cache-Control': 'private, max-age=3600',
+              'Content-Type': fetched.contentType,
+              'Cache-Control': 'private, no-store',
+              'X-Content-Type-Options': 'nosniff',
             },
           })
         }
@@ -109,15 +103,10 @@ export async function GET(request: Request) {
       }
     }
 
-    // Fallback: Generate SVG from raw EMVCo qr_string
+    // Fallback: Generate ISO/IEC 18004 SVG from raw EMVCo qr_string
     if (typeof data.qr_string === 'string') {
       const svg = generateQrSvg(data.qr_string)
-      return new Response(svg, {
-        headers: {
-          'Content-Type': 'image/svg+xml; charset=utf-8',
-          'Cache-Control': 'private, max-age=3600',
-        },
-      })
+      return new Response(svg, { headers: SVG_SECURITY_HEADERS })
     }
 
     return new Response('QR code data not found in payment response', { status: 404 })
@@ -126,4 +115,3 @@ export async function GET(request: Request) {
     return new Response('Internal server error', { status: 500 })
   }
 }
-

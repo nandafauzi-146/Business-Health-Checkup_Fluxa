@@ -26,37 +26,7 @@ export async function getStoredPaymentLinks(
 ): Promise<Record<string, PlanPaymentLinkInfo>> {
   const result: Record<string, PlanPaymentLinkInfo> = {}
 
-  // 1. Try reading from landing_cms_content (durable JSON storage)
-  try {
-    const { data: cms } = await admin
-      .from('landing_cms_content')
-      .select('content')
-      .eq('id', 'default')
-      .maybeSingle()
-
-    const storedMap = (cms?.content as Record<string, unknown> | undefined)?.payment_links as
-      | Record<string, PlanPaymentLinkInfo>
-      | undefined
-
-    if (storedMap && typeof storedMap === 'object') {
-      for (const [planId, info] of Object.entries(storedMap)) {
-        if (info && typeof info === 'object') {
-          result[planId] = {
-            payment_link_url: info.payment_link_url ?? null,
-            payment_link_id: info.payment_link_id ?? null,
-            payment_link_order_id: info.payment_link_order_id ?? null,
-            payment_link_status: info.payment_link_status ?? 'unlinked',
-            payment_link_updated_at: info.payment_link_updated_at ?? null,
-            payment_link_error: info.payment_link_error ?? null,
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Unable to read payment links from landing_cms_content:', err)
-  }
-
-  // 2. Try checking if subscription_plans table has payment_link columns directly
+  // Authoritative storage: dedicated columns on subscription_plans (never expose in public landing_cms_content)
   try {
     const { data: plans } = await admin
       .from('subscription_plans')
@@ -75,60 +45,34 @@ export async function getStoredPaymentLinks(
         }
       }
     }
-  } catch {
-    // Columns might not exist in schema yet; landing_cms_content is the authoritative fallback
+  } catch (err) {
+    console.warn('Unable to read payment links from subscription_plans:', err)
   }
 
   return result
 }
 
 /**
- * Persist payment link information for a plan to Supabase.
+ * Persist payment link information for a plan directly to subscription_plans.
  */
 async function persistPlanPaymentLink(
   admin: SupabaseClient,
   planId: string,
   info: PlanPaymentLinkInfo
 ): Promise<void> {
-  // 1. Persist to landing_cms_content (guaranteed to exist & succeed)
-  try {
-    const { data: cms } = await admin
-      .from('landing_cms_content')
-      .select('content')
-      .eq('id', 'default')
-      .maybeSingle()
-
-    const currentContent = (cms?.content && typeof cms.content === 'object' ? cms.content : {}) as Record<string, unknown>
-    const currentMap = ((currentContent.payment_links && typeof currentContent.payment_links === 'object'
-      ? currentContent.payment_links
-      : {}) as Record<string, PlanPaymentLinkInfo>)
-
-    currentMap[planId] = info
-    currentContent.payment_links = currentMap
-
-    await admin.from('landing_cms_content').upsert({
-      id: 'default',
-      content: currentContent,
-      updated_at: new Date().toISOString(),
+  const { error } = await admin
+    .from('subscription_plans')
+    .update({
+      payment_link_url: info.payment_link_url,
+      payment_link_id: info.payment_link_id,
+      payment_link_order_id: info.payment_link_order_id,
+      payment_link_status: info.payment_link_status,
+      payment_link_updated_at: info.payment_link_updated_at,
     })
-  } catch (cmsErr) {
-    console.error('Failed to persist payment link to landing_cms_content:', cmsErr)
-  }
+    .eq('id', planId)
 
-  // 2. Also try updating subscription_plans columns if they exist
-  try {
-    await admin
-      .from('subscription_plans')
-      .update({
-        payment_link_url: info.payment_link_url,
-        payment_link_id: info.payment_link_id,
-        payment_link_order_id: info.payment_link_order_id,
-        payment_link_status: info.payment_link_status,
-        payment_link_updated_at: info.payment_link_updated_at,
-      })
-      .eq('id', planId)
-  } catch {
-    // Ignore schema cache errors if migration hasn't been executed
+  if (error) {
+    console.error('Failed to persist payment link to subscription_plans:', error.message)
   }
 }
 

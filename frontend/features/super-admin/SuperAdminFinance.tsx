@@ -160,7 +160,9 @@ export default function SuperAdminFinance() {
 
   // Expense Form fields
   const [expAmount, setExpAmount] = useState('')
-  const [expDate, setExpDate] = useState(new Date().toISOString().slice(0, 10))
+  const [expDate, setExpDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+  )
   const [expCategory, setExpCategory] = useState('operasional')
   const [expDestination, setExpDestination] = useState('')
   const [expRefNumber, setExpRefNumber] = useState('')

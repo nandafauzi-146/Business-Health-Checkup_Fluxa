@@ -77,7 +77,9 @@ export function mapMidtransStatus(
     case 'settlement':
       return 'success'
     case 'capture':
-      return fraudStr === 'challenge' ? 'pending' : 'success'
+      if (fraudStr === 'challenge') return 'pending'
+      if (fraudStr === 'deny') return 'failed'
+      return 'success'
     case 'pending':
       return 'pending'
     case 'expire':
@@ -107,15 +109,60 @@ export async function fetchMidtransTransactionStatus(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
     }
   )
 
-  if (!response.ok) {
-    return { ok: false, status: response.status, data: null }
+  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
+  const statusCode = typeof data?.status_code === 'string' ? data.status_code : ''
+  const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  if (!response.ok || !data || isErrorCode) {
+    return { ok: false, status: response.status, data }
   }
 
-  const data: unknown = await response.json()
-  return { ok: true, status: response.status, data: data as Record<string, unknown> }
+  return { ok: true, status: response.status, data }
+}
+
+const MAX_QR_IMAGE_BYTES = 2 * 1024 * 1024
+
+export function isTrustedMidtransApiUrl(rawUrl: string, config: ReturnType<typeof getMidtransConfig>): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    const allowedOrigin = new URL(config.apiUrl).origin
+    return parsed.protocol === 'https:' && parsed.origin === allowedOrigin
+  } catch {
+    return false
+  }
+}
+
+export async function fetchMidtransQrImageBytes(
+  rawUrl: string,
+  config: ReturnType<typeof getMidtransConfig>
+): Promise<{ buffer: ArrayBuffer; contentType: string } | null> {
+  if (!isTrustedMidtransApiUrl(rawUrl, config)) return null
+
+  const qrRes = await fetch(rawUrl, {
+    headers: {
+      Authorization: midtransAuthorization(config.serverKey),
+      Accept: 'image/png, image/jpeg, image/webp',
+    },
+    redirect: 'manual',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!qrRes.ok) return null
+
+  const rawContentType = (qrRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(rawContentType)) {
+    return null
+  }
+
+  const buffer = await qrRes.arrayBuffer()
+  if (buffer.byteLength === 0 || buffer.byteLength > MAX_QR_IMAGE_BYTES) {
+    return null
+  }
+
+  return { buffer, contentType: rawContentType }
 }
 
 // --- Core API v2 Charge for method-specific payment details ---
@@ -201,9 +248,10 @@ export async function createCoreApiCharge(
     },
     body: JSON.stringify(payload),
     cache: 'no-store',
+    signal: AbortSignal.timeout(12_000),
   })
 
-  const data = (await response.json()) as Record<string, unknown>
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
 
   const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
   const isErrorStatusCode = statusCode.startsWith('4') || statusCode.startsWith('5')
@@ -248,20 +296,10 @@ export async function createCoreApiCharge(
     // Fetch on the server using Server Key and encode to base64 Data URL so the frontend browser can render without 401.
     if (generateQr && typeof generateQr.url === 'string') {
       try {
-        const qrRes = await fetch(generateQr.url, {
-          headers: {
-            Authorization: midtransAuthorization(activeConfig.serverKey),
-            Accept: 'image/png, image/*, */*',
-          },
-          cache: 'no-store',
-        })
-        if (qrRes.ok) {
-          const buffer = await qrRes.arrayBuffer()
-          const base64 = Buffer.from(buffer).toString('base64')
-          const contentType = qrRes.headers.get('content-type') || 'image/png'
-          result.qrCodeUrl = `data:${contentType};base64,${base64}`
-        } else {
-          console.warn('Midtrans QR endpoint returned status:', qrRes.status)
+        const fetched = await fetchMidtransQrImageBytes(generateQr.url, activeConfig)
+        if (fetched) {
+          const base64 = Buffer.from(fetched.buffer).toString('base64')
+          result.qrCodeUrl = `data:${fetched.contentType};base64,${base64}`
         }
       } catch (qrErr) {
         console.error('Failed to fetch QRIS image directly from Midtrans:', qrErr)
@@ -320,7 +358,8 @@ export async function createCoreApiCharge(
 
 export async function extractQrisDetailsFromMidtrans(
   data: Record<string, unknown>,
-  serverKey: string
+  serverKey: string,
+  config?: ReturnType<typeof getMidtransConfig>
 ): Promise<{ qrCodeUrl?: string; qrString?: string; paymentUrl?: string }> {
   const qrString = typeof data.qr_string === 'string' ? data.qr_string : undefined
   const actions = Array.isArray(data.actions) ? data.actions as Record<string, unknown>[] : []
@@ -336,18 +375,11 @@ export async function extractQrisDetailsFromMidtrans(
 
   if (generateQr && typeof generateQr.url === 'string') {
     try {
-      const qrRes = await fetch(generateQr.url, {
-        headers: {
-          Authorization: midtransAuthorization(serverKey),
-          Accept: 'image/png, image/*, */*',
-        },
-        cache: 'no-store',
-      })
-      if (qrRes.ok) {
-        const buffer = await qrRes.arrayBuffer()
-        const base64 = Buffer.from(buffer).toString('base64')
-        const contentType = qrRes.headers.get('content-type') || 'image/png'
-        qrCodeUrl = `data:${contentType};base64,${base64}`
+      const activeConfig = config ?? { ...getMidtransConfig(), serverKey }
+      const fetched = await fetchMidtransQrImageBytes(generateQr.url, activeConfig)
+      if (fetched) {
+        const base64 = Buffer.from(fetched.buffer).toString('base64')
+        qrCodeUrl = `data:${fetched.contentType};base64,${base64}`
       }
     } catch (err) {
       console.warn('Error fetching QR image from Midtrans endpoint:', err)
@@ -379,9 +411,13 @@ export async function cancelMidtransTransaction(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
     }
   )
-  return { ok: response.ok, status: response.status }
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
+  const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  return { ok: response.ok && !isErrorCode, status: response.status, statusCode }
 }
 
 // --- Midtrans Payment Link API (v1) ---

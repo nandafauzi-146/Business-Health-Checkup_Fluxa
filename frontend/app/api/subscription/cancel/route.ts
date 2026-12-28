@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
+import { getSupabaseAdminClient } from '@backend/index'
 import {
   cancelMidtransTransaction,
   fetchMidtransTransactionStatus,
@@ -10,12 +10,7 @@ import {
 import { applySubscriptionPayment } from '@/lib/subscription-payment-sync'
 
 function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !serviceKey) throw new Error('Konfigurasi Supabase server belum lengkap.')
-  return createSupabaseAdminClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+  return getSupabaseAdminClient()
 }
 
 async function requireOwner(request?: Request) {
@@ -50,7 +45,11 @@ async function requireOwner(request?: Request) {
     .eq('id', user.id)
     .maybeSingle()
 
-  if (!profile || (profile.role !== 'owner' && profile.role !== 'super_admin')) {
+  if (
+    !profile ||
+    (profile.role !== 'owner' && profile.role !== 'super_admin') ||
+    profile.approval_status === 'rejected'
+  ) {
     return {
       response: NextResponse.json({ error: 'Akses ditolak: Hanya Owner yang dapat membatalkan tagihan pembayaran.' }, { status: 403 }),
       user: null,
@@ -122,10 +121,24 @@ export async function POST(request: Request) {
     if (config) {
       try {
         const midtransRes = await fetchMidtransTransactionStatus(orderId, config)
+        const isNotFound =
+          midtransRes.status === 404 || String(midtransRes.data?.status_code ?? '') === '404'
+        if (!midtransRes.ok && !isNotFound) {
+          console.error('Midtrans status returned non-OK during cancel:', {
+            orderId,
+            status: midtransRes.status,
+          })
+          return NextResponse.json(
+            { error: 'Status pembayaran di Midtrans belum dapat diverifikasi. Silakan coba lagi sebentar.' },
+            { status: 502 },
+          )
+        }
         if (midtransRes.ok && midtransRes.data) {
           const mapped = mapMidtransStatus(midtransRes.data.transaction_status, midtransRes.data.fraud_status)
-          if (mapped === 'success') {
-            // Apply payment as success, reject cancellation
+          const verifiedGross = typeof midtransRes.data.gross_amount === 'string'
+            ? Math.round(Number.parseFloat(midtransRes.data.gross_amount))
+            : Number(midtransRes.data.gross_amount)
+          if (mapped === 'success' && Number.isFinite(verifiedGross) && verifiedGross === payment.amount) {
             await applySubscriptionPayment(admin, {
               orderId,
               status: 'success',
@@ -135,32 +148,43 @@ export async function POST(request: Request) {
             return NextResponse.json({
               error: 'Pembayaran telah berhasil terkonfirmasi di Midtrans dan tidak dapat dibatalkan.',
               status: 'success',
-            }, { status: 400 })
+            }, { status: 409 })
           }
 
-          // If transaction is still open/pending on Midtrans, request Midtrans cancellation
           if (mapped === 'pending') {
             await cancelMidtransTransaction(orderId, config)
           }
         }
       } catch (mtErr) {
-        console.warn('Midtrans status check/cancel non-fatal error:', mtErr)
+        console.error('Midtrans status check failed during cancel:', mtErr)
+        return NextResponse.json(
+          { error: 'Status pembayaran di Midtrans belum dapat diverifikasi. Silakan coba lagi sebentar.' },
+          { status: 502 },
+        )
       }
     }
 
-    // 5. Update local payment record to 'cancelled'
+    // 5. Atomic update: only cancel if still in cancellable state (prevents overwriting concurrent 'success')
     const nowIso = new Date().toISOString()
-    const { error: updateError } = await admin
+    const { data: cancelledRow, error: updateError } = await admin
       .from('subscription_payments')
       .update({
         status: 'cancelled',
         updated_at: nowIso,
       })
       .eq('id', payment.id)
+      .in('status', ['pending', 'failed', 'expired'])
+      .select('id')
+      .maybeSingle()
 
     if (updateError) {
       console.error('Error updating payment to cancelled:', updateError)
       return NextResponse.json({ error: 'Gagal memperbarui status pembatalan.' }, { status: 500 })
+    }
+    if (!cancelledRow) {
+      return NextResponse.json({
+        error: 'Status pembayaran telah berubah dan tidak dapat dibatalkan.',
+      }, { status: 409 })
     }
 
     // 6. Record audit log

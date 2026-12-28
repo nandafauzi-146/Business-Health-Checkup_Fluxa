@@ -38,7 +38,7 @@ export async function GET(request: Request) {
     const pageSize = Math.min(50, Math.max(1, Number.parseInt(params.get('pageSize') ?? '20', 10) || 20))
     const status = params.get('status')
     const category = params.get('category')
-    const search = (params.get('search') ?? '').trim().slice(0, 80)
+    const search = (params.get('search') ?? '').trim().slice(0, 80).replace(/[^\p{L}\p{N} .\-_/@]/gu, '')
     const startDate = dateFilter(params.get('start'))
     const endDate = dateFilter(params.get('end'), true)
 
@@ -47,6 +47,9 @@ export async function GET(request: Request) {
     }
     if (status && !allowedStatuses.includes(status as WithdrawalStatus)) {
       return NextResponse.json({ error: 'Filter status tidak valid.' }, { status: 400 })
+    }
+    if (category && !allowedCategories.includes(category as (typeof allowedCategories)[number])) {
+      return NextResponse.json({ error: 'Filter kategori tidak valid.' }, { status: 400 })
     }
 
     const admin = getSuperAdminServiceClient()
@@ -161,10 +164,14 @@ export async function POST(request: Request) {
     const category = typeof input.category === 'string' ? input.category.trim() : 'operasional'
     const transactionDate = typeof input.transaction_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.transaction_date)
       ? input.transaction_date
-      : new Date().toISOString().slice(0, 10)
+      : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
     const userRef = typeof input.reference_number === 'string' ? input.reference_number.trim() : ''
     const notes = typeof input.notes === 'string' ? input.notes.trim() : ''
     const status = (input.status === 'pending' ? 'pending' : 'completed') as WithdrawalStatus
+
+    if (!allowedCategories.includes(category as (typeof allowedCategories)[number])) {
+      return NextResponse.json({ error: 'Kategori pengeluaran tidak valid.' }, { status: 400 })
+    }
 
     if (!Number.isInteger(amount) || amount <= 0 || amount > 10_000_000_000) {
       return NextResponse.json({ error: 'Nominal harus berupa angka bulat positif (maks Rp 10 Miliar).' }, { status: 400 })

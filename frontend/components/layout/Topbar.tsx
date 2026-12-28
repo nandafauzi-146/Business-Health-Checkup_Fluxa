@@ -49,189 +49,8 @@ interface TopbarProps {
   role?: 'kasir' | 'admin' | 'owner' | 'super_admin'
 }
 
-function getDefaultNotifications(role: 'kasir' | 'admin' | 'owner' | 'super_admin'): NotificationItem[] {
-  if (role === 'super_admin') return []
-  if (role === 'kasir') {
-    return [
-      {
-        id: 'notif-k-2',
-        title: 'Pengingat Shift Kasir',
-        message: 'Shift aktif sedang berjalan. Pastikan hitung fisik uang kas laci sebelum melakukan penutupan shift.',
-        time: '1 jam lalu',
-        type: 'shift',
-        badge: 'Operasional',
-        badgeColor: 'var(--ok)',
-        badgeBg: 'var(--oks)',
-        link: '/kasir',
-        actionLabel: 'Buka Kasir',
-        read: false,
-        isReport: false,
-      },
-      {
-        id: 'notif-k-3',
-        title: 'Status Pembatalan / Refund Transaksi',
-        message: 'Transaksi void terakhir berhasil dicatat ke sistem audit. Stok barang telah otomatis dikembalikan.',
-        time: '3 jam lalu',
-        type: 'refund',
-        badge: 'Laporan Void',
-        badgeColor: 'var(--bad)',
-        badgeBg: 'var(--bads)',
-        link: '/kasir/riwayat',
-        actionLabel: 'Riwayat Transaksi',
-        read: true,
-        isReport: true,
-      },
-      {
-        id: 'notif-k-4',
-        title: 'Peringatan Stok Tipis Saat Transaksi',
-        message: 'Roti Tawar (8 pcs) & Minyak Goreng sisa terbatas. Beritahu pembeli jika kuota produk hampir habis.',
-        time: '5 jam lalu',
-        type: 'stok',
-        badge: 'Perhatian Stok',
-        badgeColor: 'var(--warn)',
-        badgeBg: 'var(--warns)',
-        link: '/kasir',
-        actionLabel: 'Lihat Katalog',
-        read: true,
-        isReport: false,
-      },
-    ]
-  }
-
-  if (role === 'admin') {
-    return [
-      {
-        id: 'notif-a-2',
-        title: 'Peringatan Stok Kritis & Restock',
-        message: '3 produk berada di bawah batas minimum stok (Roti Tawar, Minyak Goreng, Kopi Arabika). Buat pesanan pengadaan supplier.',
-        time: '25 mnt lalu',
-        type: 'stok',
-        badge: 'Pengadaan Stok',
-        badgeColor: 'var(--warn)',
-        badgeBg: 'var(--warns)',
-        link: '/admin/stok',
-        actionLabel: 'Kelola Stok',
-        read: false,
-        isReport: true,
-      },
-      {
-        id: 'notif-a-3',
-        title: 'Laporan Sesi Shift Kasir',
-        message: 'Kasir aktif memulai shift baru dengan modal kas awal Rp100.000. Rekonsiliasi kas terpantau normal.',
-        time: '2 jam lalu',
-        type: 'shift',
-        badge: 'Shift Kasir',
-        badgeColor: 'var(--ok)',
-        badgeBg: 'var(--oks)',
-        link: '/admin/shift',
-        actionLabel: 'Pantau Shift',
-        read: false,
-        isReport: true,
-      },
-      {
-        id: 'notif-a-4',
-        title: 'Status Voucher & Promo Aktif',
-        message: 'Voucher HEMAT10 telah digunakan pada 8 transaksi hari ini dengan akumulasi diskon Rp80.000.',
-        time: '4 jam lalu',
-        type: 'promo',
-        badge: 'Performa Promo',
-        badgeColor: 'var(--acc)',
-        badgeBg: 'var(--accs)',
-        link: '/admin/diskon',
-        actionLabel: 'Kelola Diskon',
-        read: true,
-        isReport: false,
-      },
-      {
-        id: 'notif-a-5',
-        title: 'Pengingat Hutang & Piutang Usaha',
-        message: 'Terdapat tagihan operasional dan supplier yang mendekati jatuh tempo dalam 3 hari.',
-        time: '1 hari lalu',
-        type: 'kasbon',
-        badge: 'Hutang & Piutang',
-        badgeColor: 'var(--warn)',
-        badgeBg: 'var(--warns)',
-        link: '/admin/hutang-piutang',
-        actionLabel: 'Cek Tagihan',
-        read: true,
-        isReport: true,
-      },
-      {
-        id: 'notif-a-6',
-        title: 'Pengajuan Pengeluaran Kasir',
-        message: 'Terdapat catatan pengeluaran kas toko dari kasir yang memerlukan verifikasi administrasi.',
-        time: 'Baru saja',
-        type: 'biaya',
-        badge: 'Verifikasi Biaya',
-        badgeColor: 'var(--warn)',
-        badgeBg: 'var(--warns)',
-        link: '/admin/biaya',
-        actionLabel: 'Verifikasi Biaya',
-        read: false,
-        isReport: false,
-      },
-    ]
-  }
-
-  // Role: OWNER
-  return [
-    {
-      id: 'notif-o-1',
-      title: 'Rapor Diagnosis Kesehatan Bisnis (GTNIC)',
-      message: 'Kalkulasi diagnosis terbaru selesai: Skor 86/100 (Kategori: SEHAT). Indeks efisiensi kas dan margin laba bersih meningkat 4.2%.',
-      time: 'Baru saja',
-      type: 'checkup',
-      badge: 'Diagnosis GTNIC',
-      badgeColor: 'var(--ok)',
-      badgeBg: 'var(--oks)',
-      link: '/owner/checkup',
-      actionLabel: 'Buka Rapor AI',
-      read: false,
-      isReport: true,
-    },
-    {
-      id: 'notif-o-2',
-      title: 'Laporan Omzet & Margin Keuangan Hari Ini',
-      message: 'Penjualan hari ini mencapai Rp1.450.000 dari 14 transaksi kasir. Estimasi laba kotor: Rp420.000 (margin kotor 29%).',
-      time: '45 mnt lalu',
-      type: 'finansial',
-      badge: 'Finansial & Omzet',
-      badgeColor: 'var(--acc)',
-      badgeBg: 'var(--accs)',
-      link: '/owner/laporan',
-      actionLabel: 'Laporan Finansial',
-      read: false,
-      isReport: true,
-    },
-    {
-      id: 'notif-o-3',
-      title: 'Audit Keamanan: Pembatalan Transaksi Kasir',
-      message: 'Tercatat 1 transaksi void (Rp75.000) oleh kasir hari ini. Log audit integritas telah disimpan secara otomatis.',
-      time: '2 jam lalu',
-      type: 'audit',
-      badge: 'Audit Integritas',
-      badgeColor: 'var(--bad)',
-      badgeBg: 'var(--bads)',
-      link: '/owner/transaksi',
-      actionLabel: 'Buka Log Audit',
-      read: false,
-      isReport: true,
-    },
-    {
-      id: 'notif-o-4',
-      title: 'Laporan Arus Kas & Pengeluaran Beban',
-      message: 'Total pengeluaran operasional bulan ini Rp1.250.000 (26% dari target pendapatan). Arus kas UMKM berada pada zona aman.',
-      time: '1 hari lalu',
-      type: 'biaya',
-      badge: 'Arus Kas & Biaya',
-      badgeColor: 'var(--warn)',
-      badgeBg: 'var(--warns)',
-      link: '/owner/biaya',
-      actionLabel: 'Analisis Biaya',
-      read: true,
-      isReport: true,
-    },
-  ]
+function getDefaultNotifications(_role: 'kasir' | 'admin' | 'owner' | 'super_admin'): NotificationItem[] {
+  return []
 }
 
 function formatRelativeTime(timestamp?: string) {
@@ -266,6 +85,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
   const [activeSearchIndex, setActiveSearchIndex] = useState(-1)
   const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'reports'>('all')
   const [mounted, setMounted] = useState(false)
+  const [userId, setUserId] = useState<string | null>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const notifRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLDivElement>(null)
@@ -280,12 +100,30 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     if (pathname?.startsWith('/admin')) return 'admin'
     return 'kasir'
   }, [role, pathname])
+
+  const notifStorageKey = userId
+    ? `fluxa_notifications_${effectiveRole}:${userId}`
+    : null
+
+  useEffect(() => {
+    let active = true
+    const supabase = createClient()
+    void supabase.auth.getUser().then(({ data }) => {
+      if (active) setUserId(data.user?.id ?? null)
+    })
+    return () => { active = false }
+  }, [])
+
   const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(effectiveRole === 'admin')
   const isDashboardPage = pathname === '/admin' || pathname === '/owner' || pathname === '/kasir' || pathname === '/super-admin'
   const isSearchPending = searchQuery !== deferredSearchQuery
   const searchableMenuItems = useMemo(
     () => menuByRole[effectiveRole].flatMap(group =>
-      group.items.map(item => ({ label: item.label, href: item.href, group: group.label }))
+      group.items.flatMap(item =>
+        item.children && item.children.length > 0
+          ? item.children.map(child => ({ label: child.label, href: child.href, group: `${group.label} · ${item.label}` }))
+          : [{ label: item.label, href: item.href, group: group.label }]
+      )
     ),
     [effectiveRole]
   )
@@ -335,20 +173,21 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Muat notifikasi sesuai role & dengarkan update dinamis
+  // Muat notifikasi sesuai role & akun pengguna yang aktif
   useEffect(() => {
-    const storageKey = `fluxa_notifications_${effectiveRole}`
     const defaults = getDefaultNotifications(effectiveRole)
+    if (!notifStorageKey) {
+      setNotifications(defaults)
+      return
+    }
     try {
-      const saved = localStorage.getItem(storageKey)
+      const saved = localStorage.getItem(notifStorageKey)
       if (saved) {
         const storedNotifications: NotificationItem[] = JSON.parse(saved)
-        const cleanedNotifications = effectiveRole === 'kasir'
-          ? storedNotifications.filter(item => item.type !== 'promo' && item.id !== 'notif-k-1')
-          : storedNotifications
+        const cleanedNotifications = storedNotifications.filter(item => !item.id.startsWith('notif-'))
         setNotifications(cleanedNotifications)
         if (cleanedNotifications.length !== storedNotifications.length) {
-          localStorage.setItem(storageKey, JSON.stringify(cleanedNotifications))
+          localStorage.setItem(notifStorageKey, JSON.stringify(cleanedNotifications))
         }
       } else {
         setNotifications(defaults)
@@ -358,12 +197,11 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     }
 
     return undefined
-  }, [effectiveRole])
+  }, [effectiveRole, notifStorageKey])
 
   useEffect(() => {
     if (effectiveRole !== 'admin' || !refundRequestsData) return
 
-    const storageKey = 'fluxa_notifications_admin'
     // Reconcile fetched requests while preserving notification read state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNotifications(previous => {
@@ -395,10 +233,12 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
         })
       const retained = previous.filter(notification => notification.type !== 'refund')
       const updated = [...pendingNotifications, ...retained]
-      try { localStorage.setItem(storageKey, JSON.stringify(updated)) } catch {}
+      if (notifStorageKey) {
+        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      }
       return updated
     })
-  }, [effectiveRole, refundRequestsData])
+  }, [effectiveRole, refundRequestsData, notifStorageKey])
 
   useEffect(() => {
     if (refundRequestsError) {
@@ -410,7 +250,6 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     if (effectiveRole !== 'kasir') return
 
     const supabase = createClient()
-    const storageKey = 'fluxa_notifications_kasir'
     let isMounted = true
     let refreshTimer: number | undefined
     let isRefreshing = false
@@ -440,7 +279,9 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
             notification.type !== 'promo' && notification.id !== 'notif-k-1'
           )
           if (activePromotions.length === 0) {
-            localStorage.setItem(storageKey, JSON.stringify(retained))
+            if (notifStorageKey) {
+              try { localStorage.setItem(notifStorageKey, JSON.stringify(retained)) } catch {}
+            }
             return retained
           }
 
@@ -460,15 +301,11 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
             isReport: false,
           }
           const updated = [newNotification, ...retained]
-          localStorage.setItem(storageKey, JSON.stringify(updated))
+          if (notifStorageKey) {
+            try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+          }
           return updated
         })
-
-        if (activePromotions.length > 0) {
-          localStorage.setItem('fluxa_active_promotions', JSON.stringify(activePromotions))
-        } else {
-          localStorage.removeItem('fluxa_active_promotions')
-        }
       } catch (error) {
         console.error('Could not synchronize cashier promotions and notifications:', error)
       } finally {
@@ -498,7 +335,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
       window.removeEventListener('focus', handleFocus)
       void supabase.removeChannel(channel)
     }
-  }, [effectiveRole])
+  }, [effectiveRole, notifStorageKey])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -514,7 +351,9 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
   const markAsRead = (id: string) => {
     setNotifications(prev => {
       const updated = prev.map(n => n.id === id ? { ...n, read: true } : n)
-      try { localStorage.setItem(`fluxa_notifications_${effectiveRole}`, JSON.stringify(updated)) } catch {}
+      if (notifStorageKey) {
+        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      }
       return updated
     })
   }
@@ -523,7 +362,9 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
   const markAllAsRead = () => {
     setNotifications(prev => {
       const updated = prev.map(n => ({ ...n, read: true }))
-      try { localStorage.setItem(`fluxa_notifications_${effectiveRole}`, JSON.stringify(updated)) } catch {}
+      if (notifStorageKey) {
+        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      }
       return updated
     })
   }
@@ -534,7 +375,9 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     e.preventDefault()
     setNotifications(prev => {
       const updated = prev.filter(n => n.id !== id)
-      try { localStorage.setItem(`fluxa_notifications_${effectiveRole}`, JSON.stringify(updated)) } catch {}
+      if (notifStorageKey) {
+        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      }
       return updated
     })
   }

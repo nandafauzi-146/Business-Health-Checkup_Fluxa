@@ -26,7 +26,7 @@ create index if not exists idx_refund_requests_sale_id
 -- Trigger updated_at otomatis
 create trigger trg_refund_requests_updated_at
   before update on public.refund_requests
-  for each row execute procedure public.set_updated_at();
+  for each row execute procedure public.handle_updated_at();
 
 -- RLS
 alter table public.refund_requests enable row level security;

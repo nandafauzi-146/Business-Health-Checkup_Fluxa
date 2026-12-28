@@ -156,6 +156,20 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
 
   const doLogout = async () => {
     setLoggingOut(true)
+    try {
+      for (const key of Object.keys(window.localStorage)) {
+        if (key.startsWith('fluxa_notifications_') || key.startsWith('fluxa_active_promotions')) {
+          window.localStorage.removeItem(key)
+        }
+      }
+      for (const key of Object.keys(window.sessionStorage)) {
+        if (key.startsWith('fluxa_ai_narration_cache:')) {
+          window.sessionStorage.removeItem(key)
+        }
+      }
+    } catch {
+      // ignore storage cleanup errors
+    }
     await supabase.auth.signOut()
     router.push('/login')
   }

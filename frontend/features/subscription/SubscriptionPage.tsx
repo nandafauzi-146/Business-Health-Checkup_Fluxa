@@ -218,9 +218,9 @@ export default function SubscriptionPage() {
     if (!response.ok) throw new Error(result.error || 'Informasi subscription belum dapat dimuat.')
     setData(result)
     if (result.userProfile) {
-      if (result.userProfile.fullName) setCustomerName(result.userProfile.fullName)
-      if (result.userProfile.email) setCustomerEmail(result.userProfile.email)
-      if (result.userProfile.phone) setCustomerPhone(result.userProfile.phone)
+      if (result.userProfile.fullName) setCustomerName((prev) => prev || result.userProfile!.fullName)
+      if (result.userProfile.email) setCustomerEmail((prev) => prev || result.userProfile!.email)
+      if (result.userProfile.phone) setCustomerPhone((prev) => prev || result.userProfile!.phone || '')
     }
     setError('')
     return result
@@ -244,8 +244,10 @@ export default function SubscriptionPage() {
                 const parsed = JSON.parse(cached) as ChargeResult
                 if ((parsed.qrCodeUrl && parsed.qrCodeUrl.startsWith('data:')) || parsed.vaNumber) {
                   setChargeResult(parsed)
-                  if (parsed.paymentMethod) {
-                    setSelectedMethod(parsed.paymentMethod as SelectedMethod)
+                  if (parsed.paymentMethod === 'bank_transfer' && parsed.vaBank) {
+                    setSelectedMethod(parsed.vaBank as SelectedMethod)
+                  } else if (parsed.paymentMethod === 'qris') {
+                    setSelectedMethod('qris')
                   }
                   restored = true
                 } else {
@@ -263,8 +265,10 @@ export default function SubscriptionPage() {
                 if (cancelled || !chargeData) return
                 if ((chargeData.qrCodeUrl && chargeData.qrCodeUrl.startsWith('data:')) || chargeData.vaNumber) {
                   setChargeResult(chargeData)
-                  if (chargeData.paymentMethod) {
-                    setSelectedMethod(chargeData.paymentMethod as SelectedMethod)
+                  if (chargeData.paymentMethod === 'bank_transfer' && chargeData.vaBank) {
+                    setSelectedMethod(chargeData.vaBank as SelectedMethod)
+                  } else if (chargeData.paymentMethod === 'qris') {
+                    setSelectedMethod('qris')
                   }
                   if (typeof window !== 'undefined') {
                     try {
@@ -379,21 +383,23 @@ export default function SubscriptionPage() {
     }
   }, [load, router])
 
+  const activePendingOrderId = activePendingPayment?.order_id ?? null
+
   // Auto-polling for active pending payments (every 5 seconds, up to 36 times = 3 minutes)
   useEffect(() => {
-    if (!activePendingPayment || chargingMethod) {
+    if (!activePendingOrderId || chargingMethod) {
       if (pollingTimeoutRef.current) {
         clearTimeout(pollingTimeoutRef.current)
         pollingTimeoutRef.current = null
       }
-      if (!activePendingPayment) {
+      if (!activePendingOrderId) {
         pollingCountRef.current = 0
       }
       return
     }
 
     let cancelled = false
-    const orderIdToPoll = activePendingPayment.order_id
+    const orderIdToPoll = activePendingOrderId
 
     const poll = async () => {
       if (cancelled || pollingCountRef.current >= 36) return
@@ -413,7 +419,7 @@ export default function SubscriptionPage() {
         pollingTimeoutRef.current = null
       }
     }
-  }, [activePendingPayment, chargingMethod, syncPaymentStatus])
+  }, [activePendingOrderId, chargingMethod, syncPaymentStatus])
 
   // Open Midtrans Snap popup (routes to /payment/finish upon return)
   const openSnapPopup = (token: string, paymentUrl?: string | null, orderId?: string) => {
@@ -556,6 +562,7 @@ export default function SubscriptionPage() {
     } catch (err) {
       setSelectedMethod(null)
       setError(err instanceof Error ? err.message : 'Gagal membuat pembayaran.')
+      void load().catch(() => {})
     } finally {
       chargingMethodRef.current = false
       setChargingMethod(false)
@@ -1097,33 +1104,38 @@ export default function SubscriptionPage() {
                       </div>
 
                       {/* Alternative Payment Link */}
-                      {(chargeResult.paymentUrl || chargeResult.snapUrl || activePendingPayment.snap_url) && (
-                        <div className={styles.qrisAlternativeUrlBox}>
-                          <div className={styles.qrisAlternativeUrlHeader}>
-                            <span>Kendala Scan QR?</span>
-                            <span style={{ fontSize: '11px', color: 'var(--mute)' }}>Tautan Pembayaran</span>
+                      {(() => {
+                        const candidateUrl = chargeResult.paymentUrl || chargeResult.snapUrl || activePendingPayment.snap_url || ''
+                        const safeAltUrl = /^https:\/\//i.test(candidateUrl) ? candidateUrl : ''
+                        if (!safeAltUrl) return null
+                        return (
+                          <div className={styles.qrisAlternativeUrlBox}>
+                            <div className={styles.qrisAlternativeUrlHeader}>
+                              <span>Kendala Scan QR?</span>
+                              <span style={{ fontSize: '11px', color: 'var(--mute)' }}>Tautan Pembayaran</span>
+                            </div>
+                            <div className={styles.qrisAlternativeActions}>
+                              <a
+                                href={safeAltUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.qrisAlternativeBtn}
+                              >
+                                <ExternalLink size={13} />
+                                Buka Link Pembayaran
+                              </a>
+                              <button
+                                type="button"
+                                className={styles.qrRetryBtn}
+                                onClick={() => handleCopy(safeAltUrl, 'altPaymentUrl')}
+                              >
+                                <Copy size={13} />
+                                {copiedText === 'altPaymentUrl' ? 'Tersalin!' : 'Salin Tautan'}
+                              </button>
+                            </div>
                           </div>
-                          <div className={styles.qrisAlternativeActions}>
-                            <a
-                              href={chargeResult.paymentUrl || chargeResult.snapUrl || activePendingPayment.snap_url || '#'}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={styles.qrisAlternativeBtn}
-                            >
-                              <ExternalLink size={13} />
-                              Buka Link Pembayaran
-                            </a>
-                            <button
-                              type="button"
-                              className={styles.qrRetryBtn}
-                              onClick={() => handleCopy(chargeResult.paymentUrl || chargeResult.snapUrl || activePendingPayment.snap_url || '', 'altPaymentUrl')}
-                            >
-                              <Copy size={13} />
-                              {copiedText === 'altPaymentUrl' ? 'Tersalin!' : 'Salin Tautan'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                        )
+                      })()}
 
                       <div className={styles.qrisGuide}>
                         <p className={styles.qrisGuideTitle}>
