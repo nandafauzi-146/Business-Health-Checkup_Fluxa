@@ -49,6 +49,28 @@ export async function POST(request: Request) {
     }
 
     const admin = getSuperAdminServiceClient()
+
+    // Idempotency Key: Record webhook event hash early to discard duplicate retries instantly
+    const transactionStatus = typeof notification.transaction_status === 'string' ? notification.transaction_status : ''
+    const transactionId = typeof notification.transaction_id === 'string' ? notification.transaction_id : ''
+    const eventHash = `${orderId}:${statusCode}:${grossAmount}:${transactionStatus}`
+
+    try {
+      const { error: eventError } = await admin.from('midtrans_webhook_events').insert({
+        event_hash: eventHash,
+        order_id: orderId,
+        transaction_status: transactionStatus || 'unknown',
+        transaction_id: transactionId || null,
+      })
+
+      // 23505 = unique_violation: duplicate webhook notification already acknowledged
+      if (eventError && eventError.code === '23505') {
+        return NextResponse.json({ received: true, idempotent: true })
+      }
+    } catch {
+      // Non-fatal, continue with payment processing
+    }
+
     const { data: payment, error: paymentError } = await admin.from('subscription_payments')
       .select('id, amount, status')
       .eq('order_id', orderId)
