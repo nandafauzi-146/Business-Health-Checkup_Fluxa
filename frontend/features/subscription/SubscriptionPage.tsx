@@ -202,6 +202,8 @@ export default function SubscriptionPage() {
 
   const pollingTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const pollingCountRef = useRef(0)
+  const activeOrderIdRef = useRef<string | null>(null)
+  const chargingMethodRef = useRef(false)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -320,8 +322,13 @@ export default function SubscriptionPage() {
   const activePendingPayment = data?.payments.find((p) => p.status === 'pending') ?? null
   const countdown = useCountdown(activePendingPayment?.expires_at ?? null)
 
+  useEffect(() => {
+    activeOrderIdRef.current = activePendingPayment?.order_id ?? null
+  }, [activePendingPayment?.order_id])
+
   // Server-side status synchronization
   const syncPaymentStatus = useCallback(async (orderId: string, silent = false) => {
+    if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
     if (!silent) setCheckingStatus(true)
     try {
       const res = await fetch('/api/subscription/status', {
@@ -332,7 +339,12 @@ export default function SubscriptionPage() {
       const result = await res.json() as { status?: string; verified?: boolean; error?: string }
       if (!res.ok) throw new Error(result.error || 'Gagal memeriksa status pembayaran.')
 
+      // Ignore stale background polls from an older order replaced when switching payment methods
+      if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
+
       await load()
+
+      if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
 
       if (result.status === 'success') {
         if (typeof window !== 'undefined') {
@@ -369,31 +381,39 @@ export default function SubscriptionPage() {
 
   // Auto-polling for active pending payments (every 5 seconds, up to 36 times = 3 minutes)
   useEffect(() => {
-    if (!activePendingPayment) {
+    if (!activePendingPayment || chargingMethod) {
       if (pollingTimeoutRef.current) {
         clearTimeout(pollingTimeoutRef.current)
         pollingTimeoutRef.current = null
       }
-      pollingCountRef.current = 0
+      if (!activePendingPayment) {
+        pollingCountRef.current = 0
+      }
       return
     }
 
+    let cancelled = false
+    const orderIdToPoll = activePendingPayment.order_id
+
     const poll = async () => {
-      if (pollingCountRef.current >= 36) return
+      if (cancelled || pollingCountRef.current >= 36) return
       pollingCountRef.current += 1
-      await syncPaymentStatus(activePendingPayment.order_id, true)
-      pollingTimeoutRef.current = setTimeout(poll, 5000)
+      await syncPaymentStatus(orderIdToPoll, true)
+      if (!cancelled) {
+        pollingTimeoutRef.current = setTimeout(poll, 5000)
+      }
     }
 
     pollingTimeoutRef.current = setTimeout(poll, 5000)
 
     return () => {
+      cancelled = true
       if (pollingTimeoutRef.current) {
         clearTimeout(pollingTimeoutRef.current)
         pollingTimeoutRef.current = null
       }
     }
-  }, [activePendingPayment, syncPaymentStatus])
+  }, [activePendingPayment, chargingMethod, syncPaymentStatus])
 
   // Open Midtrans Snap popup (routes to /payment/finish upon return)
   const openSnapPopup = (token: string, paymentUrl?: string | null, orderId?: string) => {
@@ -468,9 +488,18 @@ export default function SubscriptionPage() {
   // Handle Core API charge for QRIS or Bank Transfer
   async function handleMethodCharge(method: SelectedMethod, planId: string) {
     if (!method || chargingMethod) return
+    const previousOrderId = activePendingPayment?.order_id
+    if (pollingTimeoutRef.current) {
+      clearTimeout(pollingTimeoutRef.current)
+      pollingTimeoutRef.current = null
+    }
+    chargingMethodRef.current = true
     setChargingMethod(true)
+    setSelectedMethod(method)
     setError('')
     setChargeResult(null)
+    setQrImageError(false)
+    setLoadedQrKey(null)
 
     try {
       const body: Record<string, string> = { planId }
@@ -492,22 +521,43 @@ export default function SubscriptionPage() {
       const result = await res.json() as ChargeResult
       if (!res.ok) throw new Error(result.error || 'Gagal membuat pembayaran.')
 
+      const hasPaymentTarget = method === 'qris' ? Boolean(result.qrCodeUrl) : Boolean(result.vaNumber)
+      if (!hasPaymentTarget) {
+        throw new Error(
+          method === 'qris'
+            ? 'Kode QRIS belum berhasil dimuat dari Midtrans. Silakan coba lagi.'
+            : `Nomor Virtual Account ${BANK_LABELS[method] ?? method.toUpperCase()} belum berhasil dimuat dari Midtrans. Silakan coba lagi.`
+        )
+      }
+
+      if (result.orderId) {
+        activeOrderIdRef.current = result.orderId
+        pollingCountRef.current = 0
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          if (previousOrderId && previousOrderId !== result.orderId) {
+            sessionStorage.removeItem(`fluxa_charge_result:${previousOrderId}`)
+          }
+          if (result.orderId) {
+            sessionStorage.setItem(`fluxa_charge_result:${result.orderId}`, JSON.stringify(result))
+          }
+        } catch {}
+      }
+
       setChargeResult(result)
       setSelectedMethod(method)
       setSelectedPlanForCheckout(null)
-
-      if (typeof window !== 'undefined' && result.orderId) {
-        try {
-          sessionStorage.setItem(`fluxa_charge_result:${result.orderId}`, JSON.stringify(result))
-        } catch {}
-      }
 
       // Reload data to pick up the new payment record
       await load()
       setShowPaymentModal(true)
     } catch (err) {
+      setSelectedMethod(null)
       setError(err instanceof Error ? err.message : 'Gagal membuat pembayaran.')
     } finally {
+      chargingMethodRef.current = false
       setChargingMethod(false)
     }
   }
@@ -1130,7 +1180,7 @@ export default function SubscriptionPage() {
                 )}
 
                 {/* Method Selection Grid */}
-                {!chargeResult && (
+                {!(chargeResult?.qrCodeUrl || chargeResult?.vaNumber) && (
                   <div>
                     <p style={{ fontSize: '.88rem', fontWeight: 750, color: 'var(--ink)', margin: '0 0 10px' }}>
                       Pilih Metode Pembayaran:
@@ -1189,7 +1239,8 @@ export default function SubscriptionPage() {
                         </button>
                       ))}
                     </div>
-                    {/* Primary: Snap button & Cancel action */}
+
+                    {/* Primary: Snap button & Cancel action */}
                     <div style={{ marginTop: 14, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <button
                         type="button"
@@ -1217,12 +1268,22 @@ export default function SubscriptionPage() {
                 )}
 
                 {/* Change method after result */}
-                {chargeResult && (
+                {Boolean(chargeResult?.qrCodeUrl || chargeResult?.vaNumber) && (
                   <button
                     type="button"
                     className={styles.btnSecondary}
                     style={{ width: '100%' }}
-                    onClick={() => { setChargeResult(null); setSelectedMethod(null) }}
+                    onClick={() => {
+                      setChargeResult(null)
+                      setSelectedMethod(null)
+                      setQrImageError(false)
+                      setLoadedQrKey(null)
+                      if (typeof window !== 'undefined') {
+                        try {
+                          sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
+                        } catch {}
+                      }
+                    }}
                   >
                     Ganti Metode Pembayaran
                   </button>
