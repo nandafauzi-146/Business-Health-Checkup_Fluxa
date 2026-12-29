@@ -37,7 +37,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from '@/components/layout/ThemeProvider'
-import type { LandingCMSContent } from '@/lib/cms'
+import type { LandingCMSContent, PackageItem, PublicSubscriptionPlan } from '@/lib/cms'
 import defaultContent from '@/content/landing-default.json'
 import CustomerServiceWidget from './CustomerServiceWidget'
 import TermsModal from '@/components/legal/TermsModal'
@@ -251,7 +251,42 @@ function ExampleChart() {
   )
 }
 
-export default function LandingPage({ content }: { content?: LandingCMSContent }) {
+const rupiah = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+})
+
+function mapDbPlansToPackages(plans: PublicSubscriptionPlan[]): PackageItem[] {
+  const featuredIndex = plans.length >= 2 ? 1 : 0
+  return plans.map((plan, idx) => {
+    const periodLabel = plan.duration_days === 30 ? 'bulan' : `${plan.duration_days} hari`
+    return {
+      id: plan.id,
+      name: plan.name,
+      description: plan.description || 'Akses fitur operasional Fluxa sesuai kebutuhan usaha Anda.',
+      priceLabel: plan.price > 0 ? rupiah.format(plan.price) : 'Gratis',
+      priceSublabel: `per ${periodLabel} · hingga ${plan.max_users} pengguna`,
+      featured: idx === featuredIndex,
+      badge: idx === featuredIndex ? 'Paling Populer' : '',
+      features: plan.features.length > 0
+        ? plan.features
+        : [
+            `Kapasitas hingga ${plan.max_users} pengguna kasir & staf`,
+            'Sistem Kasir (POS) & manajemen shift kasir',
+            'Laporan keuangan, stok, hutang & piutang',
+          ],
+    }
+  })
+}
+
+export default function LandingPage({
+  content,
+  plans = [],
+}: {
+  content?: LandingCMSContent
+  plans?: PublicSubscriptionPlan[]
+}) {
   const router = useRouter()
   const { isDark, setPreference } = useTheme()
   const [introActive, setIntroActive] = useState(true)
@@ -261,10 +296,14 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
   const navTimeoutRef = useRef<number | null>(null)
 
   const cms = content || (defaultContent as unknown as LandingCMSContent)
+  const hasLivePlans = plans.length > 0
+  const displayPackages: PackageItem[] = hasLivePlans
+    ? mapDbPlansToPackages(plans)
+    : ((Array.isArray(cms.pricing?.packages) ? cms.pricing.packages : defaultPackages) as PackageItem[])
+
   const [selectedPlan, setSelectedPlan] = useState<string>(() => {
-    const pkgs = Array.isArray(content?.pricing?.packages) ? content.pricing.packages : defaultPackages
-    const featured = pkgs.find(p => p.featured)
-    return featured ? featured.name : 'Growth'
+    const featured = displayPackages.find(p => p.featured)
+    return featured ? featured.name : (displayPackages[0]?.name || 'Growth')
   })
 
   const rawWhatsappDigits = (cms.contact?.whatsappNumber || '').replace(/\D/g, '')
@@ -278,7 +317,16 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
   const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
   const featuresList = Array.isArray(cms.features) ? cms.features : []
   const stepsList = Array.isArray(cms.steps) ? cms.steps : []
-  const faqsList = Array.isArray(cms.faqs) ? cms.faqs : []
+  const faqsList = (Array.isArray(cms.faqs) ? cms.faqs : []).map((faq) => {
+    if (hasLivePlans && /belum dicantumkan/i.test(faq.answer)) {
+      return {
+        ...faq,
+        answer:
+          'Harga setiap paket sudah tercantum langsung pada bagian Pilihan Paket di atas. Anda dapat langsung mendaftar dan memilih pembayaran instan via Midtrans (QRIS & Virtual Account) atau mengajukan Free Trial 7 hari (verifikasi Super Admin).',
+      }
+    }
+    return faq
+  })
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -782,12 +830,12 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
             <p>{cms.pricing?.description || 'Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.'}</p>
           </div>
           <div className={styles.packageGrid}>
-            {(cms.pricing?.packages || defaultPackages).map((plan, idx) => {
+            {displayPackages.map((plan, idx) => {
               const isSelected = selectedPlan === plan.name
               return (
                 <article
                   className={`${styles.packageCard} ${isSelected ? styles.packageFeatured : ''}`}
-                  key={plan.name || idx}
+                  key={plan.id || plan.name || idx}
                   onClick={() => setSelectedPlan(plan.name)}
                 >
                   <div className={styles.packageCardTop}>
@@ -805,17 +853,30 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
                     <small className={styles.packagePriceSub}>{plan.priceSublabel || 'Hubungi tim kami untuk detail harga'}</small>
                   </div>
 
-                  <a
-                    className={isSelected ? styles.primaryButton : styles.packageButton}
-                    href={getPlanWhatsappUrl(plan.name)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => {
-                      setSelectedPlan(plan.name)
-                    }}
-                  >
-                    {cms.pricing?.buttonText || 'Tanyakan paket'} <ArrowRight size={15} />
-                  </a>
+                  {plan.id ? (
+                    <Link
+                      className={isSelected ? styles.primaryButton : styles.packageButton}
+                      href={`/register?planId=${encodeURIComponent(plan.id)}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedPlan(plan.name)
+                      }}
+                    >
+                      Pilih Paket <ArrowRight size={15} />
+                    </Link>
+                  ) : (
+                    <a
+                      className={isSelected ? styles.primaryButton : styles.packageButton}
+                      href={getPlanWhatsappUrl(plan.name)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        setSelectedPlan(plan.name)
+                      }}
+                    >
+                      {cms.pricing?.buttonText || 'Tanyakan paket'} <ArrowRight size={15} />
+                    </a>
+                  )}
 
                   <div className={styles.packageDivider} />
 
