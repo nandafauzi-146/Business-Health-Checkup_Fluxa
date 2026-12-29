@@ -130,8 +130,8 @@
     "eyebrow": "PILIHAN PAKET",
     "title": "Paket yang tumbuh",
     "titleHighlight": "bersama bisnis Anda.",
-    "description": "Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.",
-    "buttonText": "Tanyakan paket",
+    "description": "Pilih paket sesuai kebutuhan usaha Anda dengan pembayaran instan via Midtrans, atau ajukan free trial 7 hari.",
+    "buttonText": "Pilih Paket",
     "packages": [
       {
         "name": "Starter",
@@ -186,11 +186,11 @@
     },
     {
       "question": "Apakah saya bisa mencoba Fluxa sebelum berlangganan?",
-      "answer": "Bisa. Anda mendapatkan masa coba gratis selama 7 hari dengan akses fitur lengkap. Tidak ada pemotongan biaya di awal sehingga Anda bisa mencoba seluruh fitur dengan leluasa."
+      "answer": "Bisa. Anda dapat mengajukan Free Trial 7 hari melalui halaman registrasi (aktif setelah verifikasi Super Admin) tanpa biaya di awal."
     },
     {
       "question": "Bagaimana cara berlangganan dan mulai menggunakan Fluxa?",
-      "answer": "Anda bisa langsung mendaftar untuk memulai masa coba gratis, atau memilih pembayaran instan via Midtrans. Jika butuh bantuan pengaturan awal, tim kami siap memandu melalui WhatsApp."
+      "answer": "Harga setiap paket sudah tercantum langsung pada bagian Pilihan Paket di atas. Anda dapat langsung mendaftar dan memilih pembayaran instan via Midtrans (QRIS & Virtual Account), atau mengajukan Free Trial 7 hari."
     }
   ],
   "footer": {

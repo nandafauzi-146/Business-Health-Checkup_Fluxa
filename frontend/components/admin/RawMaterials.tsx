@@ -1118,7 +1118,7 @@ export default function RawMaterialsClient({
                     </span>
                     <div className="raw-material-card-name">
                       <h3>{material.name}</h3>
-                      <span>SKU: {material.sku || '—'}</span>
+                      <span>SKU: {material.sku || '-'}</span>
                     </div>
                   </div>
                   <span className={`raw-material-type${isSemi ? ' is-semi' : ''}`}>

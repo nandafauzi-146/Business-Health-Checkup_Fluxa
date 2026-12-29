@@ -43,7 +43,7 @@ export async function loadOwnerBusinessHealthData(
   const startTimestamp = new Date(`${period.periodStart}T00:00:00+07:00`).toISOString()
   const endTimestamp = new Date(`${endExclusive}T00:00:00+07:00`).toISOString()
 
-  const [
+  let [
     businessRes,
     salesRes,
     expensesRes,
@@ -113,6 +113,19 @@ export async function loadOwnerBusinessHealthData(
         .limit(6)
       : Promise.resolve({ data: [], error: null }),
   ])
+
+  // Fallback jika kolom expenses.status (migrasi 0030) belum ada di database
+  if (expensesRes.error && /expenses\.status|column .*status.* does not exist/i.test(expensesRes.error.message || '')) {
+    const fallbackExpenses = await supabase
+      .from('expenses')
+      .select('amount, description, expense_date, expense_categories (name)')
+      .eq('business_id', owner.businessId)
+      .gte('expense_date', period.periodStart)
+      .lt('expense_date', endExclusive)
+      .order('expense_date', { ascending: false })
+      .limit(500)
+    expensesRes = fallbackExpenses as typeof expensesRes
+  }
 
   const queryError = [
     businessRes.error,

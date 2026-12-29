@@ -1479,7 +1479,7 @@ export default function ProductsClient({
                                 Biaya Bahan
                               </label>
                               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)', paddingTop: 5 }}>
-                                {recipeCostLoading ? 'Menghitung...' : ingredientCost ? formatRp(ingredientCost.ingredient_cost) : '—'}
+                                {recipeCostLoading ? 'Menghitung...' : ingredientCost ? formatRp(ingredientCost.ingredient_cost) : '-'}
                               </div>
                             </div>
 

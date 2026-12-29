@@ -493,7 +493,7 @@ export function printReportPdf(report: OwnerReport) {
   const chart = reportChartMarkup(report.chart)
   const headers = report.columns.map(({ header }) => `<th>${escapeHtml(header)}</th>`).join('')
   const rows = report.rows.length
-    ? report.rows.map((row) => `<tr>${report.columns.map((column) => `<td>${escapeHtml(formattedValue(row[column.key], column)) || '—'}</td>`).join('')}</tr>`).join('')
+    ? report.rows.map((row) => `<tr>${report.columns.map((column) => `<td>${escapeHtml(formattedValue(row[column.key], column)) || '-'}</td>`).join('')}</tr>`).join('')
     : `<tr><td class="empty" colspan="${report.columns.length}">Tidak ada data untuk filter dan periode ini.</td></tr>`
   const detailSections = report.detailSections?.length
     ? `<section class="change-details"><h2>Detail Perubahan</h2>${report.detailSections.map((section) => `
