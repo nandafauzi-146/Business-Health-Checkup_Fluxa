@@ -269,6 +269,7 @@ create policy "admin_owner_manage_expenses"
   );
 
 drop policy if exists "allow_select_expense_categories_authenticated" on public.expense_categories;
+drop policy if exists "allow_select_expense_categories_business_staff" on public.expense_categories;
 drop policy if exists "admin_owner_manage_expense_categories" on public.expense_categories;
 drop policy if exists "Kategori biaya hanya untuk admin dan owner bisnis" on public.expense_categories;
 
