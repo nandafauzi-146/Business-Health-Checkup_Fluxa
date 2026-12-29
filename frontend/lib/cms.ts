@@ -63,12 +63,23 @@ export interface FAQItem {
 }
 
 export interface PackageItem {
+  id?: string
   name: string
   description: string
   priceLabel: string
   priceSublabel: string
   featured?: boolean
   badge?: string
+  features: string[]
+}
+
+export interface PublicSubscriptionPlan {
+  id: string
+  name: string
+  description: string
+  price: number
+  duration_days: number
+  max_users: number
   features: string[]
 }
 
@@ -118,6 +129,23 @@ function pickAllowedCMSFields(raw: Record<string, unknown>): Partial<LandingCMSC
   return allowed
 }
 
+function stripEmDash<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value.replace(/(\S)[ \t]*\u2014[ \t]*(\S)/g, '$1, $2').replace(/\u2014/g, '').trim() as T
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripEmDash(item)) as T
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = stripEmDash(v)
+    }
+    return out as T
+  }
+  return value
+}
+
 export async function getLandingCMSContent(): Promise<LandingCMSContent> {
   const fallback = getDefaultLandingContent()
 
@@ -131,19 +159,19 @@ export async function getLandingCMSContent(): Promise<LandingCMSContent> {
       .maybeSingle()
 
     if (!error && data?.content && typeof data.content === 'object') {
-      return {
+      return stripEmDash({
         ...fallback,
         ...pickAllowedCMSFields(data.content as Record<string, unknown>),
         updatedAt: data.updated_at,
         updatedBy: data.updated_by,
-      }
+      })
     }
   } catch {
     // Fallback to static default if database unavailable
   }
 
   // 2. Fallback to factory default (avoid reading mutable disk JSON on serverless)
-  return fallback
+  return stripEmDash(fallback)
 }
 
 export async function saveLandingCMSContent(
@@ -186,4 +214,30 @@ export async function resetLandingCMSContent(
 ): Promise<{ success: boolean; data: LandingCMSContent }> {
   const factory = getDefaultLandingContent()
   return await saveLandingCMSContent(factory, userId)
+}
+
+export async function getPublicSubscriptionPlans(): Promise<PublicSubscriptionPlan[]> {
+  try {
+    const admin = getSuperAdminServiceClient()
+    const { data, error } = await admin
+      .from('subscription_plans')
+      .select('id, name, description, price, duration_days, max_users, features')
+      .eq('is_active', true)
+      .order('price', { ascending: true })
+
+    if (error || !Array.isArray(data)) return []
+    return stripEmDash(
+      data.map((plan) => ({
+        id: String(plan.id),
+        name: String(plan.name ?? ''),
+        description: String(plan.description ?? ''),
+        price: Number(plan.price ?? 0),
+        duration_days: Number(plan.duration_days ?? 30),
+        max_users: Number(plan.max_users ?? 1),
+        features: Array.isArray(plan.features) ? plan.features.map(String) : [],
+      }))
+    )
+  } catch {
+    return []
+  }
 }
