@@ -340,7 +340,7 @@ export default function SuperAdminSettings() {
                       <code style={{ fontSize: 10, color: 'var(--mute)' }}>{record.user_id.slice(0, 8)}...</code>
                     </td>
                     <td>
-                      <code style={{ fontSize: 10, color: 'var(--mute)' }}>{record.config_version ? `${record.config_version.slice(0, 8)}...` : '—'}</code>
+                      <code style={{ fontSize: 10, color: 'var(--mute)' }}>{record.config_version ? `${record.config_version.slice(0, 8)}...` : '-'}</code>
                     </td>
                   </tr>
                 ))}
