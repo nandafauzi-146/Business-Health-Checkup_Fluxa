@@ -44,27 +44,40 @@ export async function GET(request: Request) {
       return new Response('Payment not found', { status: 404 })
     }
 
-    // Security check: only the owner or an approved super_admin can view this payment QR code
+    // Security check: only the authorized owner or an approved super_admin can view this payment QR code
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, approval_status, registration_path')
+      .eq('id', user.id)
+      .maybeSingle()
+    if (!profile) {
+      return new Response('Forbidden', { status: 403 })
+    }
     if (payment.owner_id !== user.id) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role, approval_status')
-        .eq('id', user.id)
-        .maybeSingle()
-      if (profile?.role !== 'super_admin' || profile?.approval_status !== 'approved') {
+      if (profile.role !== 'super_admin' || profile.approval_status !== 'approved') {
         return new Response('Forbidden', { status: 403 })
       }
+    } else if (profile.approval_status === 'rejected') {
+      return new Response('Forbidden', { status: 403 })
     }
 
     if (payment.status !== 'pending') {
       return new Response('QR code is no longer active for this payment', { status: 410 })
     }
+    if (payment.expires_at && new Date(payment.expires_at).getTime() <= Date.now()) {
+      return new Response('QR code has expired for this payment', { status: 410 })
+    }
 
     // 1. Direct fast path: If snap_token has stored raw EMVCo QRIS (prefixed with qris:), render SVG immediately
     if (payment.snap_token?.startsWith('qris:')) {
-      const rawQr = payment.snap_token.slice(5)
-      const svg = generateQrSvg(rawQr)
-      return new Response(svg, { headers: SVG_SECURITY_HEADERS })
+      try {
+        const rawQr = payment.snap_token.slice(5)
+        const svg = generateQrSvg(rawQr)
+        return new Response(svg, { headers: SVG_SECURITY_HEADERS })
+      } catch (qrErr) {
+        console.error('Failed to generate SVG from stored QRIS:', qrErr)
+        return new Response('QR code generation failed', { status: 500 })
+      }
     }
 
     let config: ReturnType<typeof getMidtransConfig>
@@ -74,7 +87,13 @@ export async function GET(request: Request) {
       return new Response('Midtrans configuration error', { status: 500 })
     }
 
-    const midtransRes = await fetchMidtransTransactionStatus(orderId, config)
+    let midtransRes: Awaited<ReturnType<typeof fetchMidtransTransactionStatus>>
+    try {
+      midtransRes = await fetchMidtransTransactionStatus(orderId, config)
+    } catch (mtErr) {
+      console.error('Midtrans status fetch failed for QR image:', mtErr)
+      return new Response('Upstream payment gateway error', { status: 502 })
+    }
     if (!midtransRes.ok || !midtransRes.data) {
       return new Response('QR code not available for this transaction yet', { status: 404 })
     }
@@ -105,8 +124,13 @@ export async function GET(request: Request) {
 
     // Fallback: Generate ISO/IEC 18004 SVG from raw EMVCo qr_string
     if (typeof data.qr_string === 'string') {
-      const svg = generateQrSvg(data.qr_string)
-      return new Response(svg, { headers: SVG_SECURITY_HEADERS })
+      try {
+        const svg = generateQrSvg(data.qr_string)
+        return new Response(svg, { headers: SVG_SECURITY_HEADERS })
+      } catch (qrErr) {
+        console.error('Failed to generate fallback SVG from Midtrans qr_string:', qrErr)
+        return new Response('QR code generation failed', { status: 500 })
+      }
     }
 
     return new Response('QR code data not found in payment response', { status: 404 })

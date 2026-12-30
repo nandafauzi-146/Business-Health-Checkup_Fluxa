@@ -3,7 +3,7 @@ import { getLandingCMSContent } from '@/lib/cms'
 
 export async function GET() {
   try {
-    const content = await getLandingCMSContent()
+    const content = await getLandingCMSContent(false)
     return NextResponse.json(content, {
       headers: {
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',

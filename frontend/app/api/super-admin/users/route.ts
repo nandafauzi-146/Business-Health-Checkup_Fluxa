@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { UserRole } from '@/lib/supabase/types'
 import {
   getSuperAdminServiceClient,
+  parseJsonBody,
   requireSuperAdmin,
   writeSuperAdminAudit,
 } from '@/lib/supabase/super-admin'
@@ -10,15 +11,19 @@ const roles: UserRole[] = ['kasir', 'admin', 'owner', 'super_admin']
 const approvalStatuses = ['pending', 'approved', 'rejected'] as const
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
+function escapeIlike(value: string) {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
+
 export async function POST(request: Request) {
   try {
     const auth = await requireSuperAdmin()
     if (auth.response) return auth.response
     if (!auth.actorId) return NextResponse.json({ error: 'Sesi Super Admin tidak valid.' }, { status: 401 })
 
-    const body: unknown = await request.json()
-    if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Data pengguna tidak valid.' }, { status: 400 })
-    const input = body as Record<string, unknown>
+    const parsed = await parseJsonBody(request)
+    if (!parsed.ok) return parsed.response
+    const input = parsed.data
     const fullName = typeof input.full_name === 'string' ? input.full_name.trim() : ''
     const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
     const phone = typeof input.phone === 'string' ? input.phone.trim() : ''
@@ -28,7 +33,7 @@ export async function POST(request: Request) {
     const businessIdInput = typeof input.business_id === 'string' ? input.business_id.trim() : ''
 
     if (fullName.length < 2 || fullName.length > 120
-      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       || (phone && phone.length > 32)
       || typeof password !== 'string' || password.length < 12 || password.length > 72
       || !['kasir', 'admin', 'owner'].includes(String(role))) {
@@ -42,7 +47,8 @@ export async function POST(request: Request) {
         if (!idPattern.test(businessIdInput)) {
           return NextResponse.json({ error: 'ID bisnis tidak valid.' }, { status: 400 })
         }
-        const { data: biz } = await admin.from('businesses').select('id').eq('id', businessIdInput).maybeSingle()
+        const { data: biz, error: bizErr } = await admin.from('businesses').select('id').eq('id', businessIdInput).maybeSingle()
+        if (bizErr) throw bizErr
         if (!biz) {
           return NextResponse.json({ error: 'Bisnis tujuan tidak ditemukan.' }, { status: 404 })
         }
@@ -71,22 +77,20 @@ export async function POST(request: Request) {
     const isOwner = role === 'owner'
     let trialDays = 7
     if (isOwner) {
-      try {
-        const { data: settingRow } = await admin
-          .from('system_settings')
-          .select('value')
-          .eq('key', 'trial_duration_days')
-          .maybeSingle()
-        if (settingRow?.value !== undefined && settingRow?.value !== null) {
-          const parsed = typeof settingRow.value === 'number'
-            ? settingRow.value
-            : parseInt(String(settingRow.value), 10)
-          if (!isNaN(parsed) && parsed > 0) {
-            trialDays = parsed
-          }
+      const { data: settingRow, error: settingErr } = await admin
+        .from('system_settings')
+        .select('value')
+        .eq('key', 'trial_duration_days')
+        .maybeSingle()
+      if (settingErr) {
+        console.warn('Unable to read trial_duration_days setting, using default 7:', settingErr.message)
+      } else if (settingRow?.value !== undefined && settingRow?.value !== null) {
+        const parsed = typeof settingRow.value === 'number'
+          ? settingRow.value
+          : parseInt(String(settingRow.value), 10)
+        if (!Number.isNaN(parsed) && parsed > 0) {
+          trialDays = parsed
         }
-      } catch {
-        trialDays = 7
       }
     }
 
@@ -135,7 +139,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams
     const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
     const pageSize = Math.min(50, Math.max(1, Number.parseInt(params.get('pageSize') ?? '20', 10) || 20))
-    const search = (params.get('search') ?? '').trim().slice(0, 100).replace(/[^\p{L}\p{N}@._+-]/gu, '')
+    const search = (params.get('search') ?? '').trim().slice(0, 100).replace(/[^\p{L}\p{N} @._+-]/gu, '')
     const role = params.get('role')
     const approvalStatus = params.get('approvalStatus')
     if (role && !roles.includes(role as UserRole)) {
@@ -151,7 +155,10 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
     if (role) query = query.eq('role', role as UserRole)
     if (approvalStatus) query = query.eq('approval_status', approvalStatus as (typeof approvalStatuses)[number])
-    if (search) query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`)
+    if (search) {
+      const safeSearch = escapeIlike(search)
+      query = query.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`)
+    }
 
     const from = (page - 1) * pageSize
     const { data, count, error } = await query.range(from, from + pageSize - 1)
@@ -161,7 +168,7 @@ export async function GET(request: Request) {
       const { data: authUser, error: authError } = await adminClient.auth.admin.getUserById(profile.id)
       if (authError) {
         console.warn('Unable to read auth state for listed user (continuing gracefully):', profile.id, authError.message)
-        return { ...profile, isActive: false }
+        return { ...profile, isActive: null }
       }
       const bannedUntil = authUser?.user?.banned_until ?? null
       return { ...profile, isActive: !bannedUntil || new Date(bannedUntil).getTime() <= Date.now() }
@@ -180,12 +187,9 @@ export async function PATCH(request: Request) {
     if (auth.response) return auth.response
     if (!auth.actorId) return NextResponse.json({ error: 'Sesi Super Admin tidak valid.' }, { status: 401 })
 
-    const body: unknown = await request.json()
-    if (!body || typeof body !== 'object') {
-      return NextResponse.json({ error: 'Data perubahan pengguna tidak valid.' }, { status: 400 })
-    }
-
-    const { id, role, active, full_name, email, phone } = body as Record<string, unknown>
+    const parsed = await parseJsonBody(request)
+    if (!parsed.ok) return parsed.response
+    const { id, role, active, full_name, email, phone } = parsed.data
     if (typeof id !== 'string' || !idPattern.test(id)) {
       return NextResponse.json({ error: 'ID pengguna tidak valid.' }, { status: 400 })
     }
@@ -277,6 +281,9 @@ export async function PATCH(request: Request) {
     }
 
     if (role !== undefined && role !== target.role) {
+      if (target.role === 'owner' || role === 'owner') {
+        return NextResponse.json({ error: 'Perubahan role ke/dari Owner tidak diizinkan melalui modul ini.' }, { status: 403 })
+      }
       const { error } = await adminClient.from('profiles').update({ role }).eq('id', id)
       if (error) throw error
       await writeSuperAdminAudit(adminClient, auth.actorId, 'SUPER_ADMIN_ROLE_CHANGE', id, { role: target.role }, { role: role as string })

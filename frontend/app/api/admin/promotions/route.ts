@@ -2,8 +2,21 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { tryGetSupabaseAdminClient } from '@backend/index'
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const INT4_MAX = 2_147_483_647
+
 function getAdminClient() {
   return tryGetSupabaseAdminClient()
+}
+
+function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function todayWib(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
 }
 
 // GET: Ambil daftar promosi
@@ -22,6 +35,11 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
     }
 
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_staff')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
+    }
+
     const { searchParams } = new URL(req.url)
     const activeOnly = searchParams.get('active') === 'true'
 
@@ -29,22 +47,23 @@ export async function GET(req: Request) {
       .from('promotions')
       .select('*')
       .order('created_at', { ascending: false })
+      .limit(200)
     if (error) throw error
 
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+    const today = todayWib()
     const result = activeOnly
-      ? (promotions || []).filter((promotion: any) =>
+      ? (promotions || []).filter((promotion: { is_active?: boolean; start_date?: string; end_date?: string | null }) =>
           promotion.is_active &&
-          promotion.start_date <= today &&
+          (promotion.start_date ?? '') <= today &&
           (!promotion.end_date || promotion.end_date >= today))
       : promotions || []
     return NextResponse.json(
       { success: true, data: result },
-      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
     )
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error loading promotions:', error)
-    if (error?.code === 'PGRST205') {
+    if ((error as { code?: string })?.code === 'PGRST205') {
       return NextResponse.json(
         { error: 'Layanan promo belum tersedia saat ini. Silakan coba lagi atau hubungi Admin.' },
         { status: 503 },
@@ -76,11 +95,25 @@ export async function POST(req: Request) {
     if (profile?.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden: Hanya Admin atau Owner yang dapat mengelola promo.' }, { status: 403 })
     }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
+    }
     if (!profile.business_id) {
       return NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 })
     }
 
-    const body = await req.json()
+    let body: Record<string, unknown>
+    try {
+      const parsed = await req.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Data promo tidak valid.' }, { status: 400 })
+      }
+      body = parsed as Record<string, unknown>
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
+
     const {
       code,
       name,
@@ -88,7 +121,7 @@ export async function POST(req: Request) {
       value,
       min_purchase = 0,
       max_discount = null,
-      start_date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()),
+      start_date = todayWib(),
       end_date = null,
       is_active = true,
       description = ''
@@ -97,26 +130,44 @@ export async function POST(req: Request) {
     if (typeof code !== 'string' || typeof name !== 'string' || !code.trim() || !name.trim() || !['percentage', 'fixed'].includes(String(type)) || value === undefined) {
       return NextResponse.json({ error: 'Kode, nama promo, tipe (percentage/fixed), dan nilai diskon wajib diisi.' }, { status: 400 })
     }
+    if (code.trim().length > 40 || name.trim().length > 120) {
+      return NextResponse.json({ error: 'Kode maksimal 40 karakter dan nama maksimal 120 karakter.' }, { status: 400 })
+    }
+    if (description !== null && description !== undefined && (typeof description !== 'string' || description.length > 500)) {
+      return NextResponse.json({ error: 'Deskripsi maksimal 500 karakter.' }, { status: 400 })
+    }
+    if (typeof is_active !== 'boolean') {
+      return NextResponse.json({ error: 'Status aktif promo tidak valid.' }, { status: 400 })
+    }
 
     const cleanCode = code.trim().toUpperCase()
     const numValue = Number(value)
     const numMin = min_purchase === '' || min_purchase === null || min_purchase === undefined ? 0 : Number(min_purchase)
     const numMax = max_discount === '' || max_discount === null || max_discount === undefined ? null : Number(max_discount)
 
-    if (!Number.isInteger(numValue) || numValue <= 0) {
-      return NextResponse.json({ error: 'Nilai diskon harus berupa bilangan bulat lebih besar dari 0.' }, { status: 400 })
+    if (!Number.isInteger(numValue) || numValue <= 0 || numValue > INT4_MAX) {
+      return NextResponse.json({ error: 'Nilai diskon harus bilangan bulat positif (maks Rp2.147.483.647).' }, { status: 400 })
     }
-
-    if (!Number.isInteger(numMin) || numMin < 0) {
-      return NextResponse.json({ error: 'Minimum belanja harus bilangan bulat 0 atau lebih.' }, { status: 400 })
+    if (!Number.isInteger(numMin) || numMin < 0 || numMin > INT4_MAX) {
+      return NextResponse.json({ error: 'Minimum belanja harus bilangan bulat 0 hingga Rp2.147.483.647.' }, { status: 400 })
     }
-
-    if (numMax !== null && (!Number.isInteger(numMax) || numMax < 0)) {
-      return NextResponse.json({ error: 'Maksimum diskon harus bilangan bulat 0 atau lebih.' }, { status: 400 })
+    if (numMax !== null && (!Number.isInteger(numMax) || numMax < 0 || numMax > INT4_MAX)) {
+      return NextResponse.json({ error: 'Maksimum diskon harus bilangan bulat 0 hingga Rp2.147.483.647.' }, { status: 400 })
     }
-
     if (type === 'percentage' && numValue > 100) {
       return NextResponse.json({ error: 'Diskon persentase tidak boleh melebihi 100%.' }, { status: 400 })
+    }
+
+    const normalizedStart = isValidIsoDate(start_date) ? start_date : null
+    if (!normalizedStart) {
+      return NextResponse.json({ error: 'Tanggal mulai tidak valid (gunakan YYYY-MM-DD).' }, { status: 400 })
+    }
+    const normalizedEnd = end_date === '' || end_date === null || end_date === undefined ? null : end_date
+    if (normalizedEnd !== null && !isValidIsoDate(normalizedEnd)) {
+      return NextResponse.json({ error: 'Tanggal selesai tidak valid (gunakan YYYY-MM-DD).' }, { status: 400 })
+    }
+    if (normalizedEnd && normalizedEnd < normalizedStart) {
+      return NextResponse.json({ error: 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.' }, { status: 400 })
     }
 
     const adminClient = getAdminClient() || supabase
@@ -125,14 +176,14 @@ export async function POST(req: Request) {
       .insert({
         code: cleanCode,
         name: name.trim(),
-        type,
+        type: String(type),
         value: numValue,
         min_purchase: numMin,
         max_discount: numMax,
-        start_date,
-        end_date: end_date || null,
-        is_active: Boolean(is_active),
-        description: description?.trim() || null,
+        start_date: normalizedStart,
+        end_date: normalizedEnd,
+        is_active,
+        description: typeof description === 'string' ? description.trim() || null : null,
         created_by: user.id,
         business_id: profile.business_id
       })
@@ -140,6 +191,9 @@ export async function POST(req: Request) {
       .single()
 
     if (insertError) {
+      if (insertError.code === '23505') {
+        return NextResponse.json({ error: `Kode promo "${cleanCode}" sudah digunakan.` }, { status: 409 })
+      }
       console.error('Error saving promotion to database:', insertError)
       return NextResponse.json({ error: 'Promo belum dapat disimpan. Silakan coba lagi.' }, { status: 500 })
     }
@@ -149,7 +203,7 @@ export async function POST(req: Request) {
       message: `Promo ${cleanCode} berhasil disimpan dan aktif untuk terminal Kasir.`,
       data: newPromoItem
     })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating promotion:', error)
     return NextResponse.json({ error: 'Promo belum dapat disimpan. Silakan coba lagi.' }, { status: 500 })
   }
@@ -165,14 +219,20 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body = await req.json()
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Data promo tidak valid.' }, { status: 400 })
+    let body: Record<string, unknown>
+    try {
+      const parsed = await req.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Data promo tidak valid.' }, { status: 400 })
+      }
+      body = parsed as Record<string, unknown>
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
-    const { id } = body
 
-    if (typeof id !== 'string' || !id) {
-      return NextResponse.json({ error: 'ID promo wajib disertakan' }, { status: 400 })
+    const { id } = body
+    if (typeof id !== 'string' || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: 'ID promo tidak valid.' }, { status: 400 })
     }
 
     const { data: profile } = await supabase
@@ -183,6 +243,10 @@ export async function PATCH(req: Request) {
 
     if (profile?.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden: Hanya Admin atau Owner yang dapat mengelola promo.' }, { status: 403 })
+    }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
     }
     if (!profile.business_id) {
       return NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 })
@@ -196,34 +260,66 @@ export async function PATCH(req: Request) {
     if (Object.keys(updates).length === 0) {
       return NextResponse.json({ error: 'Tidak ada data promo yang diperbarui.' }, { status: 400 })
     }
-    if (typeof updates.code === 'string') updates.code = updates.code.trim().toUpperCase()
-    if (typeof updates.name === 'string') updates.name = updates.name.trim()
-    for (const field of ['value', 'min_purchase', 'max_discount'] as const) {
-      if (updates[field] !== undefined && updates[field] !== null) {
-        const value = Number(updates[field])
-        if (!Number.isInteger(value) || value < (field === 'value' ? 1 : 0)) {
-          return NextResponse.json({ error: `Nilai ${field} harus bilangan bulat yang valid.` }, { status: 400 })
-        }
-        updates[field] = value
+
+    if (Object.hasOwn(updates, 'code')) {
+      if (typeof updates.code !== 'string' || !updates.code.trim() || updates.code.trim().length > 40) {
+        return NextResponse.json({ error: 'Kode promo wajib diisi (maks 40 karakter).' }, { status: 400 })
       }
+      updates.code = updates.code.trim().toUpperCase()
     }
-    if (updates.type !== undefined && !['percentage', 'fixed'].includes(String(updates.type))) {
+    if (Object.hasOwn(updates, 'name')) {
+      if (typeof updates.name !== 'string' || !updates.name.trim() || updates.name.trim().length > 120) {
+        return NextResponse.json({ error: 'Nama promo wajib diisi (maks 120 karakter).' }, { status: 400 })
+      }
+      updates.name = updates.name.trim()
+    }
+    if (Object.hasOwn(updates, 'max_discount') && (updates.max_discount === '' || updates.max_discount === null)) {
+      updates.max_discount = null
+    }
+    for (const field of ['value', 'min_purchase', 'max_discount'] as const) {
+      if (!Object.hasOwn(updates, field)) continue
+      if (field === 'max_discount' && updates[field] === null) continue
+      if (updates[field] === null || updates[field] === '') {
+        return NextResponse.json({ error: `Nilai ${field} tidak boleh kosong.` }, { status: 400 })
+      }
+      const numVal = Number(updates[field])
+      const minAllowed = field === 'value' ? 1 : 0
+      if (!Number.isInteger(numVal) || numVal < minAllowed || numVal > INT4_MAX) {
+        return NextResponse.json({ error: `Nilai ${field} harus bilangan bulat yang valid.` }, { status: 400 })
+      }
+      updates[field] = numVal
+    }
+    if (Object.hasOwn(updates, 'type') && !['percentage', 'fixed'].includes(String(updates.type))) {
       return NextResponse.json({ error: 'Tipe promo tidak valid.' }, { status: 400 })
     }
-    if (updates.is_active !== undefined && typeof updates.is_active !== 'boolean') {
+    if (Object.hasOwn(updates, 'is_active') && typeof updates.is_active !== 'boolean') {
       return NextResponse.json({ error: 'Status aktif promo tidak valid.' }, { status: 400 })
     }
-    if (updates.description !== undefined && updates.description !== null && typeof updates.description !== 'string') {
-      return NextResponse.json({ error: 'Deskripsi promo tidak valid.' }, { status: 400 })
+    if (Object.hasOwn(updates, 'description')) {
+      if (updates.description !== null && (typeof updates.description !== 'string' || updates.description.length > 500)) {
+        return NextResponse.json({ error: 'Deskripsi promo tidak valid (maks 500 karakter).' }, { status: 400 })
+      }
+      updates.description = typeof updates.description === 'string' ? updates.description.trim() || null : null
+    }
+    if (Object.hasOwn(updates, 'start_date') && !isValidIsoDate(updates.start_date)) {
+      return NextResponse.json({ error: 'Tanggal mulai tidak valid (gunakan YYYY-MM-DD).' }, { status: 400 })
+    }
+    if (Object.hasOwn(updates, 'end_date')) {
+      if (updates.end_date === '' || updates.end_date === null) {
+        updates.end_date = null
+      } else if (!isValidIsoDate(updates.end_date)) {
+        return NextResponse.json({ error: 'Tanggal selesai tidak valid (gunakan YYYY-MM-DD).' }, { status: 400 })
+      }
     }
 
     const adminClient = getAdminClient() || supabase
-    const { data: existingPromo } = await adminClient
+    const { data: existingPromo, error: existingErr } = await adminClient
       .from('promotions')
-      .select('id, type, value')
+      .select('id, type, value, start_date, end_date')
       .eq('id', id)
       .eq('business_id', profile.business_id)
       .maybeSingle()
+    if (existingErr) throw existingErr
     if (!existingPromo) {
       return NextResponse.json({ error: 'Promo tidak ditemukan.' }, { status: 404 })
     }
@@ -232,6 +328,11 @@ export async function PATCH(req: Request) {
     const effectiveValue = Number(updates.value ?? existingPromo.value)
     if (effectiveType === 'percentage' && effectiveValue > 100) {
       return NextResponse.json({ error: 'Diskon persentase tidak boleh melebihi 100%.' }, { status: 400 })
+    }
+    const effectiveStart = (updates.start_date ?? existingPromo.start_date) as string
+    const effectiveEnd = (Object.hasOwn(updates, 'end_date') ? updates.end_date : existingPromo.end_date) as string | null
+    if (effectiveEnd && effectiveStart && effectiveEnd < effectiveStart) {
+      return NextResponse.json({ error: 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.' }, { status: 400 })
     }
 
     updates.updated_at = new Date().toISOString()
@@ -245,6 +346,9 @@ export async function PATCH(req: Request) {
       .maybeSingle()
 
     if (updateError) {
+      if (updateError.code === '23505') {
+        return NextResponse.json({ error: 'Kode promo sudah digunakan.' }, { status: 409 })
+      }
       console.error('Error updating promotion:', updateError)
       return NextResponse.json({ error: 'Promo belum dapat diperbarui. Silakan coba lagi.' }, { status: 500 })
     }
@@ -257,7 +361,7 @@ export async function PATCH(req: Request) {
       message: 'Status promo berhasil diperbarui dan disinkronkan ke Kasir.',
       data: updatedPromo
     })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Unexpected error updating promotion:', error)
     return NextResponse.json({ error: 'Promo belum dapat diperbarui. Silakan coba lagi.' }, { status: 500 })
   }
@@ -276,8 +380,8 @@ export async function DELETE(req: Request) {
     const { searchParams } = new URL(req.url)
     const id = searchParams.get('id')
 
-    if (!id) {
-      return NextResponse.json({ error: 'ID promo wajib disertakan' }, { status: 400 })
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: 'ID promo tidak valid.' }, { status: 400 })
     }
 
     const { data: profile } = await supabase
@@ -288,6 +392,10 @@ export async function DELETE(req: Request) {
 
     if (profile?.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden: Hanya Admin atau Owner yang dapat mengelola promo.' }, { status: 403 })
+    }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
     }
     if (!profile.business_id) {
       return NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 })
@@ -314,7 +422,7 @@ export async function DELETE(req: Request) {
       success: true,
       message: 'Promo berhasil dihapus.'
     })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Unexpected error deleting promotion:', error)
     return NextResponse.json({ error: 'Promo belum dapat dihapus. Silakan coba lagi.' }, { status: 500 })
   }

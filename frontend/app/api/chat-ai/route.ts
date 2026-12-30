@@ -8,6 +8,7 @@ export const maxDuration = 30
 const CHAT_WINDOW_MS = 60 * 1000
 const CHAT_MAX_REQUESTS = 20
 const MAX_TOTAL_CHARS = 16_000
+const MAX_BODY_BYTES = 32 * 1024
 const chatRateLog = new Map<string, number[]>()
 
 function isChatRateLimited(userId: string): boolean {
@@ -74,27 +75,40 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // 2. Parsing & validasi ketat pesan
+    // 2. Parsing & validasi ketat ukuran + pesan
+    const contentLengthHeader = req.headers.get('content-length')
+    if (contentLengthHeader) {
+      const declaredLen = Number.parseInt(contentLengthHeader, 10)
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_BODY_BYTES) {
+        return NextResponse.json({ error: 'Ukuran permintaan melebihi batas (maks 32KB).' }, { status: 413 })
+      }
+    }
+    const rawText = await req.text()
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: 'Ukuran permintaan melebihi batas (maks 32KB).' }, { status: 413 })
+    }
+
     let body: unknown
     try {
-      body = await req.json()
+      body = JSON.parse(rawText)
     } catch {
       return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
 
-    if (!body || typeof body !== 'object' || !Array.isArray((body as { messages?: unknown }).messages)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray((body as { messages?: unknown }).messages)) {
       return NextResponse.json({ error: 'Format pesan tidak valid' }, { status: 400 })
     }
     const messages = (body as { messages: unknown[] }).messages
     if (
       messages.length === 0 ||
       messages.length > 20 ||
-      messages.some((message) =>
+      messages.some((message, idx) =>
         !message || typeof message !== 'object' ||
         !['user', 'assistant'].includes(String((message as { role?: unknown }).role)) ||
         typeof (message as { content?: unknown }).content !== 'string' ||
         !(message as { content: string }).content.trim() ||
-        (message as { content: string }).content.length > 4000
+        (message as { content: string }).content.length > 4000 ||
+        (idx > 0 && (message as { role?: unknown }).role === (messages[idx - 1] as { role?: unknown }).role)
       ) ||
       (messages[0] as { role?: string }).role !== 'user' ||
       (messages[messages.length - 1] as { role?: string }).role !== 'user'
@@ -119,8 +133,9 @@ export async function POST(req: NextRequest) {
       const result = await generateAiChatReply(validMessages, contextBlock)
       return NextResponse.json(result)
     } catch (aiErr: unknown) {
+      console.error('FluxAI chat generation failed:', aiErr instanceof Error ? aiErr.name : 'UnknownError')
       return NextResponse.json(
-        { error: aiErr instanceof Error ? aiErr.message : 'Layanan AI saat ini tidak tersedia. Coba lagi nanti.' },
+        { error: 'Layanan AI saat ini tidak tersedia. Coba lagi nanti.' },
         { status: 503 }
       )
     }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import {
   getSuperAdminServiceClient,
+  parseJsonBody,
   requireSuperAdmin,
   writeSuperAdminAudit,
 } from '@/lib/supabase/super-admin'
@@ -49,33 +50,52 @@ export async function PATCH(request: Request) {
     if (auth.response) return auth.response
     if (!auth.actorId) return NextResponse.json({ error: 'Sesi Super Admin tidak valid.' }, { status: 401 })
 
-    const body: unknown = await request.json()
-    if (!body || typeof body !== 'object') {
-      return NextResponse.json({ error: 'Data perubahan trial tidak valid.' }, { status: 400 })
-    }
-    const { id, action } = body as Record<string, unknown>
+    const parsed = await parseJsonBody(request)
+    if (!parsed.ok) return parsed.response
+    const { id, action } = parsed.data
     if (typeof id !== 'string' || !idPattern.test(id) || (action !== 'extend' && action !== 'end')) {
       return NextResponse.json({ error: 'ID atau tindakan trial tidak valid.' }, { status: 400 })
     }
 
     const adminClient = getSuperAdminServiceClient()
-    const { data: profile, error: profileError } = await adminClient.from('profiles')
-      .select('id, role, approval_status, trial_started_at, trial_ends_at')
-      .eq('id', id)
-      .maybeSingle()
-    if (profileError) throw profileError
+    const now = new Date()
+    const [profileRes, activeSubRes, paidPaymentRes] = await Promise.all([
+      adminClient.from('profiles')
+        .select('id, role, approval_status, trial_started_at, trial_ends_at')
+        .eq('id', id)
+        .maybeSingle(),
+      adminClient.from('subscriptions')
+        .select('id')
+        .eq('owner_id', id)
+        .in('status', ['active', 'cancelled'])
+        .gt('current_period_end', now.toISOString())
+        .maybeSingle(),
+      adminClient.from('subscription_payments')
+        .select('id')
+        .eq('owner_id', id)
+        .eq('status', 'success')
+        .limit(1)
+        .maybeSingle(),
+    ])
+    if (profileRes.error) throw profileRes.error
+    if (activeSubRes.error) throw activeSubRes.error
+    if (paidPaymentRes.error) throw paidPaymentRes.error
+
+    const profile = profileRes.data
     if (!profile || profile.role !== 'owner' || profile.approval_status !== 'approved') {
       return NextResponse.json({ error: 'Trial hanya dapat diubah untuk akun Owner yang disetujui.' }, { status: 409 })
     }
+    if (activeSubRes.data || paidPaymentRes.data) {
+      return NextResponse.json({ error: 'Masa trial tidak dapat diubah untuk akun Owner yang sudah berlangganan berbayar.' }, { status: 409 })
+    }
 
-    const now = new Date()
     const currentEnd = profile.trial_ends_at ? new Date(profile.trial_ends_at) : now
     const nextStart = profile.trial_started_at ?? now.toISOString()
     const nextEnd = action === 'extend'
       ? new Date(Math.max(now.getTime(), currentEnd.getTime()) + 7 * 24 * 60 * 60 * 1000).toISOString()
       : now.toISOString()
     const { error } = await adminClient.from('profiles')
-      .update({ trial_started_at: nextStart, trial_ends_at: nextEnd })
+      .update({ trial_started_at: nextStart, trial_ends_at: nextEnd, updated_at: now.toISOString() })
       .eq('id', id)
     if (error) throw error
 

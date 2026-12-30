@@ -32,6 +32,10 @@ async function requireAdminOrOwner() {
   if (!profile || profile.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
     return { error: NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 }), ctx: null }
   }
+  const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+  if (accessErr || !hasAccess) {
+    return { error: NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 }), ctx: null }
+  }
   if (!profile.business_id) {
     return { error: NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 }), ctx: null }
   }
@@ -132,12 +136,13 @@ export async function DELETE(req: Request) {
 
     const admin = getSupabaseAdminClient()
 
-    const { data: existing } = await admin
+    const { data: existing, error: existingError } = await admin
       .from('expense_categories')
       .select('id')
       .eq('id', parsed.data.id)
       .eq('business_id', ctx.businessId)
       .maybeSingle()
+    if (existingError) throw existingError
     if (!existing) return NextResponse.json({ error: 'Kategori tidak ditemukan.' }, { status: 404 })
 
     const { count, error: countError } = await admin

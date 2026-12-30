@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { createClient } from '@/lib/supabase/server'
+import { chunkArray, fetchAllRows } from '@/lib/supabase/batch-query'
 import type { FinancialHealthInput } from '@intelligence/index'
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
@@ -19,12 +20,8 @@ interface LoadOptions {
   includePastCheckups?: boolean
 }
 
-function splitIntoBatches<T>(items: T[], size = 100): T[][] {
-  const batches: T[][] = []
-  for (let i = 0; i < items.length; i += size) {
-    batches.push(items.slice(i, i + size))
-  }
-  return batches
+function isMissingStatusColumnError(error: { message?: string } | null | undefined): boolean {
+  return Boolean(error && /expenses\.status|column .*status.* does not exist/i.test(error.message || ''))
 }
 
 export async function loadOwnerBusinessHealthData(
@@ -43,10 +40,16 @@ export async function loadOwnerBusinessHealthData(
   const startTimestamp = new Date(`${period.periodStart}T00:00:00+07:00`).toISOString()
   const endTimestamp = new Date(`${endExclusive}T00:00:00+07:00`).toISOString()
 
-  let [
+  let expenses: Array<{
+    amount: number
+    description: string
+    expense_date: string
+    expense_categories?: { name?: string } | { name?: string }[] | null
+  }> = []
+
+  const [
     businessRes,
     salesRes,
-    expensesRes,
     receivablesRes,
     supplierPayablesRes,
     productsRes,
@@ -59,22 +62,19 @@ export async function loadOwnerBusinessHealthData(
       .select('name')
       .eq('id', owner.businessId)
       .single(),
-    supabase
-      .from('sales')
-      .select('id, final_amount, shift_id')
-      .eq('business_id', owner.businessId)
-      .eq('status', 'completed')
-      .gte('created_at', startTimestamp)
-      .lt('created_at', endTimestamp),
-    supabase
-      .from('expenses')
-      .select('amount, description, expense_date, status, expense_categories (name)')
-      .eq('business_id', owner.businessId)
-      .neq('status', 'rejected')
-      .gte('expense_date', period.periodStart)
-      .lt('expense_date', endExclusive)
-      .order('expense_date', { ascending: false })
-      .limit(500),
+    fetchAllRows<{ id: string; final_amount: number | null; shift_id: string | null }>(
+      (from, to) =>
+        supabase
+          .from('sales')
+          .select('id, final_amount, shift_id')
+          .eq('business_id', owner.businessId)
+          .eq('status', 'completed')
+          .gte('created_at', startTimestamp)
+          .lt('created_at', endTimestamp)
+          .order('created_at', { ascending: false })
+          .range(from, to),
+      { pageSize: 1000, maxRows: 50_000 },
+    ),
     supabase
       .from('receivables')
       .select('total_amount, paid_amount, due_date, status, created_at, note')
@@ -102,7 +102,7 @@ export async function loadOwnerBusinessHealthData(
       .select('final_cash')
       .eq('business_id', owner.businessId)
       .eq('status', 'closed')
-      .order('closed_at', { ascending: false })
+      .order('closed_at', { ascending: false, nullsFirst: false })
       .limit(1),
     includePastCheckups
       ? supabase
@@ -114,23 +114,47 @@ export async function loadOwnerBusinessHealthData(
       : Promise.resolve({ data: [], error: null }),
   ])
 
-  // Fallback jika kolom expenses.status (migrasi 0030) belum ada di database
-  if (expensesRes.error && /expenses\.status|column .*status.* does not exist/i.test(expensesRes.error.message || '')) {
-    const fallbackExpenses = await supabase
-      .from('expenses')
-      .select('amount, description, expense_date, expense_categories (name)')
-      .eq('business_id', owner.businessId)
-      .gte('expense_date', period.periodStart)
-      .lt('expense_date', endExclusive)
-      .order('expense_date', { ascending: false })
-      .limit(500)
-    expensesRes = fallbackExpenses as typeof expensesRes
+  // Load expenses with pagination + fallback if expenses.status (migration 0030) is missing
+  let expensesRes = await fetchAllRows<{
+    amount: number
+    description: string
+    expense_date: string
+    expense_categories?: { name?: string } | { name?: string }[] | null
+  }>(
+    (from, to) =>
+      supabase
+        .from('expenses')
+        .select('amount, description, expense_date, status, expense_categories (name)')
+        .eq('business_id', owner.businessId)
+        .neq('status', 'rejected')
+        .gte('expense_date', period.periodStart)
+        .lt('expense_date', endExclusive)
+        .order('expense_date', { ascending: false })
+        .range(from, to),
+    { pageSize: 1000, maxRows: 50_000 },
+  )
+  if (isMissingStatusColumnError(expensesRes.error as { message?: string } | null)) {
+    expensesRes = await fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('expenses')
+          .select('amount, description, expense_date, expense_categories (name)')
+          .eq('business_id', owner.businessId)
+          .gte('expense_date', period.periodStart)
+          .lt('expense_date', endExclusive)
+          .order('expense_date', { ascending: false })
+          .range(from, to),
+      { pageSize: 1000, maxRows: 50_000 },
+    )
   }
+  if (expensesRes.error) {
+    throw new Error(`Gagal memuat data pengeluaran: ${String((expensesRes.error as { message?: string })?.message ?? expensesRes.error)}`)
+  }
+  expenses = expensesRes.data
 
   const queryError = [
     businessRes.error,
-    salesRes.error,
-    expensesRes.error,
+    salesRes.error as { message?: string } | null,
     receivablesRes.error,
     supplierPayablesRes.error,
     productsRes.error,
@@ -141,61 +165,101 @@ export async function loadOwnerBusinessHealthData(
   if (queryError) throw new Error(`Gagal memuat data diagnosis: ${queryError.message}`)
   if (!businessRes.data) throw new Error('Bisnis Owner tidak ditemukan.')
 
-  const sales = salesRes.data ?? []
+  const sales = salesRes.data
   const saleIds = sales.map((sale) => sale.id)
   const saleItems: { quantity: number; buy_price: number }[] = []
 
-  // Batch .in('sale_id', ...) agar tidak melebihi batas panjang URL PostgREST
-  for (const batch of splitIntoBatches(saleIds, 100)) {
-    const { data, error } = await supabase
-      .from('sale_items')
-      .select('quantity, buy_price')
-      .eq('business_id', owner.businessId)
-      .in('sale_id', batch)
-    if (error) throw new Error(`Gagal memuat rincian HPP: ${error.message}`)
-    if (data) saleItems.push(...data)
+  for (const batch of chunkArray(saleIds, 100)) {
+    const batchRes = await fetchAllRows<{ quantity: number; buy_price: number }>(
+      (from, to) =>
+        supabase
+          .from('sale_items')
+          .select('quantity, buy_price')
+          .eq('business_id', owner.businessId)
+          .in('sale_id', batch)
+          .order('id', { ascending: true })
+          .range(from, to),
+      { pageSize: 1000, maxRows: 50_000 },
+    )
+    if (batchRes.error) {
+      throw new Error(`Gagal memuat rincian HPP: ${String((batchRes.error as { message?: string })?.message ?? batchRes.error)}`)
+    }
+    saleItems.push(...batchRes.data)
   }
 
-  const expenses = expensesRes.data ?? []
   const legacyReceivables = receivablesRes.data ?? []
   const debtRows = supplierPayablesRes.data ?? []
   const products = productsRes.data ?? []
   const openShifts = openShiftsRes.data ?? []
   const openShiftIds = openShifts.map((shift) => shift.id)
 
-  // Hitung saldo kas riil: shift terbuka (modal + jual tunai - kas keluar), atau final_cash shift terakhir jika tutup
   let cashOnHand = 0
   if (openShiftIds.length > 0) {
-    const [cashSalesRes, shiftExpRes] = await Promise.all([
-      supabase
-        .from('sales')
-        .select('final_amount')
-        .eq('business_id', owner.businessId)
-        .in('shift_id', openShiftIds)
-        .eq('payment_method', 'cash')
-        .eq('status', 'completed'),
-      supabase
-        .from('expenses')
-        .select('amount')
-        .eq('business_id', owner.businessId)
-        .in('shift_id', openShiftIds)
-        .eq('cash_impact', true)
-        .neq('status', 'rejected'),
-    ])
-    if (cashSalesRes.error) throw new Error(`Gagal memuat saldo kas shift: ${cashSalesRes.error.message}`)
+    let cashSales = 0
+    let shiftCashExpenses = 0
+
+    for (const shiftBatch of chunkArray(openShiftIds, 100)) {
+      const cashSalesRes = await fetchAllRows<{ final_amount: number | null }>(
+        (from, to) =>
+          supabase
+            .from('sales')
+            .select('final_amount')
+            .eq('business_id', owner.businessId)
+            .in('shift_id', shiftBatch)
+            .eq('payment_method', 'cash')
+            .eq('status', 'completed')
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        { pageSize: 1000, maxRows: 50_000 },
+      )
+      if (cashSalesRes.error) {
+        throw new Error(`Gagal memuat saldo kas shift: ${String((cashSalesRes.error as { message?: string })?.message ?? cashSalesRes.error)}`)
+      }
+      cashSales += cashSalesRes.data.reduce((sum, sale) => sum + (sale.final_amount || 0), 0)
+
+      let shiftExpRes = await fetchAllRows<{ amount: number | null }>(
+        (from, to) =>
+          supabase
+            .from('expenses')
+            .select('amount')
+            .eq('business_id', owner.businessId)
+            .in('shift_id', shiftBatch)
+            .eq('cash_impact', true)
+            .neq('status', 'rejected')
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        { pageSize: 1000, maxRows: 50_000 },
+      )
+      if (isMissingStatusColumnError(shiftExpRes.error as { message?: string } | null)) {
+        shiftExpRes = await fetchAllRows<{ amount: number | null }>(
+          (from, to) =>
+            supabase
+              .from('expenses')
+              .select('amount')
+              .eq('business_id', owner.businessId)
+              .in('shift_id', shiftBatch)
+              .eq('cash_impact', true)
+              .order('created_at', { ascending: false })
+              .range(from, to),
+          { pageSize: 1000, maxRows: 50_000 },
+        )
+      }
+      if (shiftExpRes.error) {
+        throw new Error(`Gagal memuat pengeluaran kas shift: ${String((shiftExpRes.error as { message?: string })?.message ?? shiftExpRes.error)}`)
+      }
+      shiftCashExpenses += shiftExpRes.data.reduce((sum, exp) => sum + (exp.amount || 0), 0)
+    }
+
     const initialCash = openShifts.reduce((sum, shift) => sum + (shift.initial_cash || 0), 0)
-    const cashSales = (cashSalesRes.data ?? []).reduce((sum, sale) => sum + (sale.final_amount || 0), 0)
-    const shiftCashExpenses = (shiftExpRes.data ?? []).reduce((sum, exp) => sum + (exp.amount || 0), 0)
     cashOnHand = Math.max(0, initialCash + cashSales - shiftCashExpenses)
   } else {
     const latestClosed = lastClosedShiftRes.data?.[0]
     cashOnHand = Math.max(0, latestClosed?.final_cash || 0)
   }
 
-  // Pisahkan supplier_payables berdasarkan kolom type ('payable' = utang, 'receivable' = piutang usaha)
   const payableDetails = debtRows
-    .filter((row: any) => (row.type || 'payable') === 'payable')
-    .map((row: any) => ({
+    .filter((row) => (row.type || 'payable') === 'payable')
+    .map((row) => ({
       customer_name: row.party_name || row.supplier_name || 'Supplier',
       total_amount: row.total_amount || 0,
       paid_amount: row.paid_amount || 0,
@@ -206,8 +270,8 @@ export async function loadOwnerBusinessHealthData(
     }))
 
   const businessReceivableDetails = debtRows
-    .filter((row: any) => row.type === 'receivable')
-    .map((row: any) => ({
+    .filter((row) => row.type === 'receivable')
+    .map((row) => ({
       customer_name: row.party_name || row.supplier_name || 'Mitra Usaha',
       total_amount: row.total_amount || 0,
       paid_amount: row.paid_amount || 0,
@@ -217,7 +281,7 @@ export async function loadOwnerBusinessHealthData(
       note: row.note,
     }))
 
-  const legacyReceivableDetails = legacyReceivables.map((item: any) => ({
+  const legacyReceivableDetails = legacyReceivables.map((item) => ({
     customer_name: 'Piutang Pelanggan',
     total_amount: item.total_amount || 0,
     paid_amount: item.paid_amount || 0,
@@ -244,20 +308,28 @@ export async function loadOwnerBusinessHealthData(
     payables: payableDetails.reduce((sum, item) => sum + item.remaining_amount, 0),
     receivable_details: allReceivableDetails,
     payable_details: payableDetails,
-    expense_details: expenses.map((expense: any) => ({
-      description: expense.description,
-      category_name: (expense.expense_categories as { name?: string } | null)?.name || 'Operasional',
-      amount: expense.amount,
-      expense_date: expense.expense_date,
-    })),
-    product_details: products.map((product) => ({
-      name: product.name,
-      stock: product.stock || 0,
-      min_stock: product.min_stock || 5,
-      buy_price: product.buy_price || 0,
-      sell_price: product.sell_price || 0,
-      is_low_stock: (product.stock || 0) <= (product.min_stock || 5),
-    })),
+    expense_details: expenses.map((expense) => {
+      const cat = Array.isArray(expense.expense_categories)
+        ? expense.expense_categories[0]
+        : expense.expense_categories
+      return {
+        description: expense.description,
+        category_name: cat?.name || 'Operasional',
+        amount: expense.amount,
+        expense_date: expense.expense_date,
+      }
+    }),
+    product_details: products.map((product) => {
+      const minStock = product.min_stock ?? 5
+      return {
+        name: product.name,
+        stock: product.stock || 0,
+        min_stock: minStock,
+        buy_price: product.buy_price || 0,
+        sell_price: product.sell_price || 0,
+        is_low_stock: (product.stock || 0) <= minStock,
+      }
+    }),
   }
 
   return {

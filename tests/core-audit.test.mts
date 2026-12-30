@@ -27,6 +27,7 @@ const auditFormat = await import('../frontend/lib/audit-log-format.ts')
 const userError = await import('../frontend/lib/user-facing-error.ts')
 const calc = await import('../intelligence/services/business-health/calculator.ts')
 const cs = await import('../intelligence/ai/customer-service.ts')
+const siteUrl = await import('../frontend/lib/site-url.ts')
 
 // GF(256) helpers to verify Reed-Solomon codeword syndromes independently
 const GF_EXP = new Uint8Array(512)
@@ -277,5 +278,105 @@ describe('Audit Log Formatter & User-Facing Error Masking', () => {
       userError.getUserFacingError({ code: 'P0001', message: 'Stok produk Kopi Susu tidak mencukupi.' }, fallback),
       'Stok produk Kopi Susu tidak mencukupi.',
     )
+  })
+})
+
+describe('Deep Backend Audit Hardening Regressions', () => {
+  it('hardens Midtrans signature format, chargeback mapping, timestamps, and tx matching', () => {
+    const serverKey = 'SB-Mid-server-TESTKEY123'
+    const orderId = 'FLX-2026-002'
+    const statusCode = '200'
+    const grossAmount = '149000.00'
+    const validSig = createHash('sha512')
+      .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
+      .digest('hex')
+
+    // Reject non-hex / extra chars / wrong length
+    assert.equal(midtrans.verifyMidtransSignature(orderId, statusCode, grossAmount, serverKey, `${validSig}zz`), false)
+    assert.equal(midtrans.verifyMidtransSignature(orderId, statusCode, grossAmount, serverKey, validSig.slice(0, 126)), false)
+
+    // Chargeback maps to refunded and partial disputes are detected
+    assert.equal(midtrans.mapMidtransStatus('chargeback'), 'refunded')
+    assert.equal(midtrans.isPartialDisputeStatus('partial_refund'), true)
+    assert.equal(midtrans.isPartialDisputeStatus('partial_chargeback'), true)
+    assert.equal(midtrans.isPartialDisputeStatus('refund'), false)
+
+    // WIB timestamp normalization
+    assert.equal(midtrans.parseMidtransTimestamp('2026-04-15 10:30:00'), '2026-04-15T03:30:00.000Z')
+    assert.equal(midtrans.parseMidtransTimestamp('not-a-date'), null)
+    assert.equal(midtrans.parseMidtransTimestamp(null), null)
+
+    // Strict IDR gross_amount & currency match
+    assert.equal(
+      midtrans.verifyMidtransTransactionMatch(
+        { order_id: 'FLX-1', gross_amount: '149000.00', currency: 'IDR' },
+        { order_id: 'FLX-1', amount: 149000 },
+      ),
+      true,
+    )
+    assert.equal(
+      midtrans.verifyMidtransTransactionMatch(
+        { order_id: 'FLX-1', gross_amount: '149000.50', currency: 'IDR' },
+        { order_id: 'FLX-1', amount: 149000 },
+      ),
+      false,
+    )
+    assert.equal(
+      midtrans.verifyMidtransTransactionMatch(
+        { order_id: 'FLX-1', gross_amount: '149000.00', currency: 'USD' },
+        { order_id: 'FLX-1', amount: 149000 },
+      ),
+      false,
+    )
+  })
+
+  it('blocks x-forwarded-host path injection in site-url helper', () => {
+    const req = new Request('https://evil.example.com/auth', {
+      headers: {
+        'x-forwarded-host': 'fluxa.id/evil-path',
+        'x-forwarded-proto': 'https',
+      },
+    })
+    const origin = siteUrl.getRequestOrigin(req)
+    assert.ok(!origin.includes('evil-path'))
+    assert.ok(!origin.includes('evil.example.com'))
+  })
+
+  it('blocks zero-width Unicode injection, mid-sentence out-of-scope, and unauthorized wa.me links', () => {
+    const zwAttack = cs.evaluatePreResponseSecurity('s\u200Bystem\u200C pro\u200Dmpt')
+    assert.ok(zwAttack)
+    assert.equal(zwAttack.reply, cs.STANDARD_REFUSAL)
+
+    const politeCodeReq = cs.evaluatePreResponseSecurity('Tolong buatkan kode Python untuk kasir')
+    assert.ok(politeCodeReq)
+    assert.equal(politeCodeReq.reply, cs.OUT_OF_SCOPE_REFUSAL)
+
+    const fakeWa = cs.filterOutputSafety('Hubungi https://wa.me/6281234567890 atau wa.me/628111111111')
+    assert.ok(!fakeWa.includes('6281234567890'))
+    assert.ok(!fakeWa.includes('628111111111'))
+
+    const officialWa = cs.filterOutputSafety('Hubungi https://wa.me/628980148297')
+    assert.ok(officialWa.includes('https://wa.me/628980148297'))
+
+    const protoRel = cs.filterOutputSafety('Buka //evil.example.com/login')
+    assert.ok(!protoRel.includes('evil.example.com'))
+  })
+
+  it('guards calculator against NaN monthly_burn_rate', () => {
+    const res = calc.calculateFinancialMetrics({
+      revenue: 10_000_000,
+      cogs: 4_000_000,
+      operating_expenses: 2_000_000,
+      cash_on_hand: 6_000_000,
+      inventory_value: 2_000_000,
+      receivables: 0,
+      payables: 0,
+      monthly_burn_rate: Number.NaN,
+      period_start: '2026-04-01',
+      period_end: '2026-04-30',
+    })
+    assert.equal(Number.isFinite(res.cash_runway_months), true)
+    assert.equal(Number.isFinite(res.health_score), true)
+    assert.equal(res.cash_runway_months, 1)
   })
 })

@@ -1,15 +1,21 @@
 import { NextResponse } from 'next/server'
 import { getSuperAdminServiceClient, requireSuperAdmin } from '@/lib/supabase/super-admin'
+import { chunkArray, fetchAllRows } from '@/lib/supabase/batch-query'
 
 const statuses = ['pending', 'success', 'failed', 'expired', 'cancelled', 'refunded'] as const
 
 function parseDate(value: string | null, exclusive = false) {
   if (!value) return null
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
-  const parsed = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return undefined
-  if (exclusive) parsed.setUTCDate(parsed.getUTCDate() + 1)
+  const check = new Date(`${value}T00:00:00.000Z`)
+  if (Number.isNaN(check.getTime()) || check.toISOString().slice(0, 10) !== value) return undefined
+  const parsed = new Date(`${value}T00:00:00+07:00`)
+  if (exclusive) parsed.setTime(parsed.getTime() + 24 * 60 * 60 * 1000)
   return parsed.toISOString()
+}
+
+function toWibDateKey(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(iso))
 }
 
 function csvCell(value: string | number | null) {
@@ -20,6 +26,30 @@ function csvCell(value: string | number | null) {
   return `"${text.replaceAll('"', '""')}"`
 }
 
+interface PaymentRow {
+  id: string
+  order_id: string
+  owner_id: string
+  plan_name: string
+  duration_days: number | null
+  amount: number
+  status: string
+  gateway_transaction_id: string | null
+  subscription_id: string | null
+  created_at: string
+  paid_at: string | null
+}
+
+interface ExpenseRow {
+  amount: number
+  status: string
+  category: string
+  transaction_date: string
+  destination: string
+  reference_number: string
+  notes: string | null
+}
+
 export async function GET(request: Request) {
   try {
     const auth = await requireSuperAdmin()
@@ -27,10 +57,12 @@ export async function GET(request: Request) {
     if (!auth.actorId) return NextResponse.json({ error: 'Sesi Super Admin tidak valid.' }, { status: 401 })
 
     const params = new URL(request.url).searchParams
-    const start = parseDate(params.get('start'))
-    const end = parseDate(params.get('end'), true)
+    const startRaw = params.get('start')
+    const endRaw = params.get('end')
+    const start = parseDate(startRaw)
+    const end = parseDate(endRaw, true)
     const status = params.get('status')
-    const planFilter = (params.get('plan') ?? '').trim()
+    const planFilter = (params.get('plan') ?? '').trim().slice(0, 80)
     const search = (params.get('search') ?? '').trim().slice(0, 100)
     const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
     const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') ?? '20', 10) || 20))
@@ -44,48 +76,68 @@ export async function GET(request: Request) {
 
     const admin = getSuperAdminServiceClient()
 
-    // 1. Fetch all subscription payments for comprehensive reporting
-    let allPaymentsQuery = admin
-      .from('subscription_payments')
-      .select('id, order_id, owner_id, plan_name, duration_days, amount, status, gateway_transaction_id, subscription_id, created_at, paid_at')
-      .order('created_at', { ascending: false })
+    // 1. Fetch all subscription payments with pagination (fail closed on error)
+    const allPaymentsRes = await fetchAllRows<PaymentRow>(
+      (from, to) => {
+        let q = admin
+          .from('subscription_payments')
+          .select('id, order_id, owner_id, plan_name, duration_days, amount, status, gateway_transaction_id, subscription_id, created_at, paid_at')
+          .order('created_at', { ascending: false })
+        if (start) q = q.gte('created_at', start)
+        if (end) q = q.lt('created_at', end)
+        if (status) q = q.eq('status', status)
+        if (planFilter) q = q.eq('plan_name', planFilter)
+        return q.range(from, to)
+      },
+      { pageSize: 1000, maxRows: 50_000 },
+    )
+    if (allPaymentsRes.error) throw allPaymentsRes.error
+    const allPayments = allPaymentsRes.data
 
-    if (start) allPaymentsQuery = allPaymentsQuery.gte('created_at', start)
-    if (end) allPaymentsQuery = allPaymentsQuery.lt('created_at', end)
-    if (status) allPaymentsQuery = allPaymentsQuery.eq('status', status)
-    if (planFilter) allPaymentsQuery = allPaymentsQuery.eq('plan_name', planFilter)
-
-    const { data: allPaymentsData, error: paymentsError } = await allPaymentsQuery
-    if (paymentsError) console.error('Subscription payments query failed (non-fatal):', paymentsError)
-
-    const allPayments = allPaymentsData ?? []
-
-    // 2. Fetch Owner profiles for customer/business names
+    // 2. Fetch Owner profiles in safe chunks
     const ownerIds = [...new Set(allPayments.map((p) => p.owner_id).filter(Boolean))]
-    const { data: profilesData } = ownerIds.length
-      ? await admin.from('profiles').select('id, full_name, email, phone').in('id', ownerIds)
-      : { data: [] }
-    const profileMap = new Map((profilesData ?? []).map((p) => [p.id, p]))
+    const profileMap = new Map<string, { id: string; full_name: string | null; email: string | null; phone: string | null }>()
+    for (const batch of chunkArray(ownerIds, 100)) {
+      const { data: profilesData, error: profilesErr } = await admin
+        .from('profiles')
+        .select('id, full_name, email, phone')
+        .in('id', batch)
+      if (profilesErr) throw profilesErr
+      for (const p of profilesData ?? []) {
+        profileMap.set(p.id, p)
+      }
+    }
 
-    // 2b. Fetch Subscriptions for activation and expiration details
-    const subscriptionIds = [...new Set(allPayments.map((p) => p.subscription_id).filter(Boolean))]
-    const { data: subsData } = subscriptionIds.length
-      ? await admin.from('subscriptions').select('id, owner_id, current_period_start, current_period_end, status').in('id', subscriptionIds)
-      : { data: [] }
-    const subMap = new Map((subsData ?? []).map((s) => [s.id, s]))
+    // 2b. Fetch Subscriptions in safe chunks
+    const subscriptionIds = [...new Set(allPayments.map((p) => p.subscription_id).filter((id): id is string => Boolean(id)))]
+    const subMap = new Map<string, { id: string; owner_id: string; current_period_start: string | null; current_period_end: string | null; status: string }>()
+    for (const batch of chunkArray(subscriptionIds, 100)) {
+      const { data: subsData, error: subsErr } = await admin
+        .from('subscriptions')
+        .select('id, owner_id, current_period_start, current_period_end, status')
+        .in('id', batch)
+      if (subsErr) throw subsErr
+      for (const s of subsData ?? []) {
+        subMap.set(s.id, s)
+      }
+    }
 
-    // 3. Fetch Recorded External Expenses and Withdrawals (FR-04 Reporting Only)
-    let expensesQuery = admin
-      .from('platform_withdrawals')
-      .select('amount, status, category, transaction_date, destination, reference_number, notes')
-      .eq('status', 'completed')
-
-    if (start) expensesQuery = expensesQuery.gte('transaction_date', start.slice(0, 10))
-    if (end) expensesQuery = expensesQuery.lt('transaction_date', end.slice(0, 10))
-
-    const { data: expensesData, error: expensesError } = await expensesQuery
-    if (expensesError) console.error('Expenses query failed (non-fatal):', expensesError)
-    const expenses = expensesData ?? []
+    // 3. Fetch Recorded External Expenses and Withdrawals with pagination (fail closed on error)
+    const expensesRes = await fetchAllRows<ExpenseRow>(
+      (from, to) => {
+        let q = admin
+          .from('platform_withdrawals')
+          .select('amount, status, category, transaction_date, destination, reference_number, notes')
+          .eq('status', 'completed')
+          .order('transaction_date', { ascending: false })
+        if (startRaw) q = q.gte('transaction_date', startRaw)
+        if (endRaw) q = q.lte('transaction_date', endRaw)
+        return q.range(from, to)
+      },
+      { pageSize: 1000, maxRows: 50_000 },
+    )
+    if (expensesRes.error) throw expensesRes.error
+    const expenses = expensesRes.data
 
     const totalExpenses = expenses.reduce((sum, item) => sum + item.amount, 0)
     const expensesCount = expenses.length
@@ -112,10 +164,8 @@ export async function GET(request: Request) {
       ? Number(((successCount / totalPaymentsCount) * 100).toFixed(1))
       : 0
 
-    // Net Financial Balance = Gross Subscription Revenue - Total Recorded Expenses
     const netBalance = grossRevenue - totalExpenses
 
-    // Revenue by Plan
     const planAgg: Record<string, { plan: string; grossRevenue: number; payments: number }> = {}
     for (const p of allPayments) {
       if (!planAgg[p.plan_name]) {
@@ -128,16 +178,15 @@ export async function GET(request: Request) {
     }
     const byPlan = Object.values(planAgg).sort((a, b) => b.grossRevenue - a.grossRevenue)
 
-    // 5. Daily Platform Transactions Breakdown (for Charts & Reports)
+    // 5. Daily Platform Transactions Breakdown (Asia/Jakarta)
     const dailyMap: Record<string, { date: string; formattedDate: string; totalTransactions: number; successfulTransactions: number; revenue: number; failedCount: number }> = {}
-
-    // Sort ascending for timeline charts
     const timelinePayments = [...allPayments].sort((a, b) => a.created_at.localeCompare(b.created_at))
     for (const p of timelinePayments) {
-      const dayKey = p.created_at.slice(0, 10)
+      const effectiveTimestamp = p.status === 'success' ? (p.paid_at || p.created_at) : p.created_at
+      const dayKey = toWibDateKey(effectiveTimestamp)
       if (!dailyMap[dayKey]) {
-        const d = new Date(dayKey)
-        const formatted = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+        const d = new Date(`${dayKey}T00:00:00+07:00`)
+        const formatted = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })
         dailyMap[dayKey] = {
           date: dayKey,
           formattedDate: formatted,
@@ -155,20 +204,21 @@ export async function GET(request: Request) {
         dailyMap[dayKey].failedCount += 1
       }
     }
-    const dailyAnalytics = Object.values(dailyMap)
+    const dailyAnalytics = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date))
 
-    // 6. Monthly Revenue Trend (for the last 12 months)
-    const now = new Date()
+    // 6. Monthly Revenue Trend (last 12 months in Asia/Jakarta)
+    const nowWib = toWibDateKey(new Date().toISOString())
+    const [curYear, curMonth] = nowWib.split('-').map(Number)
     const monthlyMap: Record<string, { month: string; formattedMonth: string; revenue: number; count: number }> = {}
     for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
+      const d = new Date(Date.UTC(curYear, (curMonth - 1) - i, 1))
       const key = d.toISOString().slice(0, 7)
       const formatted = d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit', timeZone: 'UTC' })
       monthlyMap[key] = { month: key, formattedMonth: formatted, revenue: 0, count: 0 }
     }
     for (const p of allPayments) {
       if (p.status === 'success') {
-        const monthKey = (p.paid_at || p.created_at).slice(0, 7)
+        const monthKey = toWibDateKey(p.paid_at || p.created_at).slice(0, 7)
         if (monthlyMap[monthKey]) {
           monthlyMap[monthKey].revenue += p.amount
           monthlyMap[monthKey].count += 1
@@ -203,7 +253,6 @@ export async function GET(request: Request) {
       )
     }
 
-    // CSV Export
     if (params.get('format') === 'csv') {
       const rows = [
         ['Order ID', 'ID Gateway', 'Nama Customer / Bisnis', 'Email', 'Paket', 'Durasi (Hari)', 'Nominal (IDR)', 'Status', 'Tanggal Transaksi', 'Tanggal Pembayaran', 'Aktif Hingga'],
@@ -231,12 +280,9 @@ export async function GET(request: Request) {
       })
     }
 
-    // Paginate transactions
     const totalCount = enriched.length
     const offset = (page - 1) * pageSize
     const paginatedTransactions = enriched.slice(offset, offset + pageSize)
-
-    // All distinct plan names for filter dropdown
     const availablePlans = [...new Set(allPayments.map((p) => p.plan_name))].sort()
 
     return NextResponse.json({

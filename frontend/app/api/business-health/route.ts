@@ -33,8 +33,7 @@ export async function POST(request: Request) {
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError) throw authError
-    if (!user) return NextResponse.json({ error: 'Silakan login.' }, { status: 401 })
+    if (authError || !user) return NextResponse.json({ error: 'Silakan login.' }, { status: 401 })
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
@@ -46,14 +45,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Fitur ini hanya tersedia untuk Owner yang disetujui.' }, { status: 403 })
     }
 
-    // Verifikasi akses trial/langganan aktif sebelum menjalankan diagnosis AI (cegah bypass saveToDb: false)
-    const { data: hasActiveAccess, error: accessError } = await supabase.rpc('is_owner')
+    // Verifikasi akses trial/langganan aktif sebelum menjalankan diagnosis
+    const [{ data: hasActiveAccess, error: accessError }, { data: subscription }] = await Promise.all([
+      supabase.rpc('is_owner'),
+      supabase
+        .from('subscriptions')
+        .select('status, current_period_end')
+        .eq('owner_id', user.id)
+        .maybeSingle(),
+    ])
     if (accessError || !hasActiveAccess) {
       return NextResponse.json(
         { error: 'Masa akses aktif atau langganan Anda telah berakhir. Silakan perpanjang langganan terlebih dahulu.' },
         { status: 403 }
       )
     }
+
+    const hasActivePaidSubscription = Boolean(
+      subscription &&
+      ['active', 'cancelled'].includes(subscription.status) &&
+      new Date(subscription.current_period_end).getTime() > Date.now()
+    )
 
     if (isUserRateLimited(user.id)) {
       return NextResponse.json(
@@ -62,9 +74,21 @@ export async function POST(request: Request) {
       )
     }
 
+    const contentLengthHeader = request.headers.get('content-length')
+    if (contentLengthHeader) {
+      const declaredLen = Number.parseInt(contentLengthHeader, 10)
+      if (Number.isFinite(declaredLen) && declaredLen > 8192) {
+        return NextResponse.json({ error: 'Ukuran permintaan melebihi batas (maks 8KB).' }, { status: 413 })
+      }
+    }
+    const rawBody = await request.text()
+    if (Buffer.byteLength(rawBody, 'utf8') > 8192) {
+      return NextResponse.json({ error: 'Ukuran permintaan melebihi batas (maks 8KB).' }, { status: 413 })
+    }
+
     let body: { period_start?: unknown; period_end?: unknown; saveToDb?: unknown }
     try {
-      body = await request.json()
+      body = JSON.parse(rawBody)
     } catch {
       return NextResponse.json({ error: 'Format permintaan tidak valid.' }, { status: 400 })
     }
@@ -74,8 +98,23 @@ export async function POST(request: Request) {
       /^\d{4}-\d{2}-\d{2}$/.test(value) &&
       !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
       new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
-    if (!body || !isValidDate(body.period_start) || !isValidDate(body.period_end) || body.period_start > body.period_end) {
+
+    const todayWib = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !isValidDate(body.period_start) ||
+      !isValidDate(body.period_end) ||
+      body.period_start < '2020-01-01' ||
+      body.period_end > todayWib ||
+      body.period_start > body.period_end
+    ) {
       return NextResponse.json({ error: 'Periode diagnosis tidak valid.' }, { status: 400 })
+    }
+
+    const spanDays = Math.floor((Date.parse(`${body.period_end}T00:00:00Z`) - Date.parse(`${body.period_start}T00:00:00Z`)) / (24 * 60 * 60 * 1000)) + 1
+    if (spanDays > 366) {
+      return NextResponse.json({ error: 'Rentang periode diagnosis maksimal 366 hari.' }, { status: 400 })
     }
 
     const { input } = await loadOwnerBusinessHealthData(
@@ -89,7 +128,10 @@ export async function POST(request: Request) {
     )
 
     const diagnosis = evaluateBusinessHealth(input)
-    const aiResult = await generateAiHealthInsights(input, diagnosis.metrics)
+    // Trial owners receive deterministic heuristic engine only (no live Gemini API cost)
+    const aiResult = await generateAiHealthInsights(input, diagnosis.metrics, undefined, {
+      skipAi: !hasActivePaidSubscription,
+    })
 
     if (body.saveToDb !== false) {
       const { error: saveError } = await supabase.from('checkups').insert({
@@ -117,9 +159,11 @@ export async function POST(request: Request) {
         ai_insights: aiResult.insights,
         source: aiResult.source,
         model: aiResult.model,
-        notice: aiResult.source === 'heuristic_engine'
-          ? 'Menampilkan analisis rasio akuntansi deterministik.'
-          : undefined,
+        notice: !hasActivePaidSubscription
+          ? 'Menampilkan analisis rasio akuntansi deterministik. Aktifkan langganan berbayar untuk rekomendasi AI penuh.'
+          : aiResult.source === 'heuristic_engine'
+            ? 'Menampilkan analisis rasio akuntansi deterministik.'
+            : undefined,
       },
     })
   } catch (error: unknown) {

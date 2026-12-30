@@ -1,18 +1,10 @@
 import { NextResponse } from 'next/server'
 import {
   getSuperAdminServiceClient,
+  parseJsonBody,
   requireSuperAdmin,
   writeSuperAdminAudit,
 } from '@/lib/supabase/super-admin'
-
-interface SettingRow {
-  id: string
-  key: string
-  value: unknown
-  description: string | null
-  updated_at: string | null
-  updated_by: string | null
-}
 
 interface ExtensionHistoryRow {
   id: string
@@ -33,7 +25,6 @@ export async function GET() {
 
     const adminClient = getSuperAdminServiceClient()
 
-    // 1. Fetch current trial_duration_days setting
     const { data: settingData, error: settingError } = await adminClient
       .from('system_settings')
       .select('id, key, value, description, updated_at, updated_by')
@@ -41,7 +32,7 @@ export async function GET() {
       .maybeSingle()
 
     if (settingError && settingError.code !== 'PGRST116') {
-      console.warn('Unable to query system_settings directly, falling back to default:', settingError)
+      throw settingError
     }
 
     let trialDurationDays = 7
@@ -49,41 +40,50 @@ export async function GET() {
       const parsed = typeof settingData.value === 'number'
         ? settingData.value
         : parseInt(String(settingData.value), 10)
-      if (!isNaN(parsed) && parsed > 0) {
+      if (!Number.isNaN(parsed) && parsed > 0) {
         trialDurationDays = parsed
       }
     }
 
-    // 2. Fetch recent trial extension history
     let recentExtensions: ExtensionHistoryRow[] = []
-    try {
-      const { data: historyData } = await adminClient
-        .from('trial_extension_history')
-        .select('id, user_id, previous_duration_days, new_duration_days, additional_days, config_version, previous_trial_ends_at, new_trial_ends_at, created_at')
-        .order('created_at', { ascending: false })
-        .limit(20)
-      if (historyData) {
-        recentExtensions = historyData as ExtensionHistoryRow[]
-      }
-    } catch {
-      // History table might not exist yet if migration has not run in local env
-      recentExtensions = []
+    const { data: historyData, error: historyError } = await adminClient
+      .from('trial_extension_history')
+      .select('id, user_id, previous_duration_days, new_duration_days, additional_days, config_version, previous_trial_ends_at, new_trial_ends_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(20)
+    if (historyError) {
+      console.warn('Unable to load trial_extension_history:', historyError.message)
+    } else if (historyData) {
+      recentExtensions = historyData as ExtensionHistoryRow[]
     }
 
-    // 3. Count currently active trials (eligible for future extension)
     const nowIso = new Date().toISOString()
-    let activeTrialsCount = 0
-    try {
-      const { count } = await adminClient
+    const [activeOwnersRes, activeSubsRes, paidPaymentsRes] = await Promise.all([
+      adminClient
         .from('profiles')
-        .select('id', { count: 'exact', head: true })
+        .select('id')
         .eq('role', 'owner')
         .eq('approval_status', 'approved')
-        .gt('trial_ends_at', nowIso)
-      activeTrialsCount = count ?? 0
-    } catch {
-      activeTrialsCount = 0
-    }
+        .gt('trial_ends_at', nowIso),
+      adminClient
+        .from('subscriptions')
+        .select('owner_id')
+        .in('status', ['active', 'cancelled'])
+        .gt('current_period_end', nowIso),
+      adminClient
+        .from('subscription_payments')
+        .select('owner_id')
+        .eq('status', 'success'),
+    ])
+    if (activeOwnersRes.error) throw activeOwnersRes.error
+    if (activeSubsRes.error) throw activeSubsRes.error
+    if (paidPaymentsRes.error) throw paidPaymentsRes.error
+
+    const paidOwnerIds = new Set([
+      ...(activeSubsRes.data ?? []).map((s) => s.owner_id),
+      ...(paidPaymentsRes.data ?? []).map((p) => p.owner_id),
+    ])
+    const activeTrialsCount = (activeOwnersRes.data ?? []).filter((o) => !paidOwnerIds.has(o.id)).length
 
     return NextResponse.json({
       success: true,
@@ -107,74 +107,68 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Sesi Super Admin tidak valid.' }, { status: 401 })
     }
 
-    const body: unknown = await request.json()
-    if (!body || typeof body !== 'object') {
-      return NextResponse.json({ error: 'Format data pengaturan tidak valid.' }, { status: 400 })
-    }
+    const parsed = await parseJsonBody(request)
+    if (!parsed.ok) return parsed.response
+    const body = parsed.data
 
-    const rawDuration = (body as Record<string, unknown>).trial_duration_days
-      ?? (body as Record<string, unknown>).trialDurationDays
-      ?? (body as Record<string, unknown>).duration_days
-
+    const rawDuration = body.trial_duration_days ?? body.trialDurationDays ?? body.duration_days
     const newDuration = typeof rawDuration === 'number'
       ? rawDuration
-      : parseInt(String(rawDuration), 10)
+      : typeof rawDuration === 'string' && /^\d+$/.test(rawDuration.trim())
+        ? Number.parseInt(rawDuration.trim(), 10)
+        : Number.NaN
 
-    if (isNaN(newDuration) || !Number.isInteger(newDuration) || newDuration <= 0) {
+    if (!Number.isInteger(newDuration) || newDuration < 1 || newDuration > 365) {
       return NextResponse.json({
-        error: 'Durasi trial awal harus berupa bilangan bulat lebih besar dari 0 hari.'
+        error: 'Durasi trial awal harus berupa bilangan bulat antara 1 sampai 365 hari.',
       }, { status: 400 })
     }
 
     const adminClient = getSuperAdminServiceClient()
 
-    // Try calling atomic RPC function first
-    try {
-      const { data: rpcData, error: rpcError } = await adminClient.rpc(
-        'update_trial_duration_settings',
-        {
-          p_new_duration: newDuration,
-          p_actor_id: auth.actorId,
-        }
-      )
+    const { data: rpcData, error: rpcError } = await adminClient.rpc(
+      'update_trial_duration_settings',
+      {
+        p_new_duration: newDuration,
+        p_actor_id: auth.actorId,
+      }
+    )
 
-      if (!rpcError && rpcData) {
-        const result = typeof rpcData === 'string' ? JSON.parse(rpcData) : rpcData
-        return NextResponse.json({
-          success: true,
-          trialDurationDays: newDuration,
-          previousDurationDays: result.previous_duration_days ?? result.previous_duration,
-          additionalDays: result.additional_days ?? 0,
-          usersExtended: result.users_extended ?? 0,
-          totalAdditionalDays: result.total_additional_days ?? 0,
-          configVersion: result.config_version ?? null,
-        })
-      }
-      if (rpcError) {
-        console.warn('RPC update_trial_duration_settings failed or not found, falling back to client logic:', rpcError)
-      }
-    } catch (rpcCallErr) {
-      console.warn('RPC invocation threw error, falling back to direct database logic:', rpcCallErr)
+    if (!rpcError && rpcData) {
+      const result = typeof rpcData === 'string' ? JSON.parse(rpcData) : rpcData
+      return NextResponse.json({
+        success: true,
+        trialDurationDays: newDuration,
+        previousDurationDays: result.previous_duration_days ?? result.previous_duration,
+        additionalDays: result.additional_days ?? 0,
+        usersExtended: result.users_extended ?? 0,
+        totalAdditionalDays: result.total_additional_days ?? 0,
+        configVersion: result.config_version ?? null,
+      })
     }
 
-    // Fallback: direct service client execution if RPC is not yet registered
-    // 1. Get current setting
-    const { data: currentSetting } = await adminClient
+    if (rpcError && rpcError.code !== 'PGRST202' && rpcError.code !== '42883') {
+      console.error('RPC update_trial_duration_settings failed:', rpcError)
+      return NextResponse.json({ error: 'Gagal memperbarui pengaturan durasi trial.' }, { status: 500 })
+    }
+
+    // Fallback: direct service client execution only when RPC is missing
+    const { data: currentSetting, error: currErr } = await adminClient
       .from('system_settings')
       .select('value')
       .eq('key', 'trial_duration_days')
       .maybeSingle()
+    if (currErr) throw currErr
 
     let prevDuration = 7
     if (currentSetting?.value !== undefined && currentSetting?.value !== null) {
-      const parsed = typeof currentSetting.value === 'number'
+      const parsedVal = typeof currentSetting.value === 'number'
         ? currentSetting.value
         : parseInt(String(currentSetting.value), 10)
-      if (!isNaN(parsed) && parsed > 0) prevDuration = parsed
+      if (!Number.isNaN(parsedVal) && parsedVal > 0) prevDuration = parsedVal
     }
 
-    // 2. Upsert system_settings
-    await adminClient
+    const { error: upsertErr } = await adminClient
       .from('system_settings')
       .upsert({
         key: 'trial_duration_days',
@@ -183,64 +177,71 @@ export async function POST(request: Request) {
         updated_by: auth.actorId,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'key' })
+    if (upsertErr) throw upsertErr
 
     const diff = newDuration - prevDuration
     let usersExtended = 0
     const configVersion = crypto.randomUUID()
 
-    // 3. Extend active eligible trials if increased
     if (diff > 0) {
       const now = new Date()
-      // Fetch active eligible owners
-      const { data: activeOwners } = await adminClient
-        .from('profiles')
-        .select('id, trial_ends_at')
-        .eq('role', 'owner')
-        .eq('approval_status', 'approved')
-        .gt('trial_ends_at', now.toISOString())
-
-      if (activeOwners && activeOwners.length > 0) {
-        // Filter out those with active paid subscriptions
-        const { data: activeSubs } = await adminClient
+      const [activeOwnersRes, activeSubsRes, paidPaymentsRes] = await Promise.all([
+        adminClient
+          .from('profiles')
+          .select('id, trial_ends_at')
+          .eq('role', 'owner')
+          .eq('approval_status', 'approved')
+          .gt('trial_ends_at', now.toISOString()),
+        adminClient
           .from('subscriptions')
           .select('owner_id')
           .in('status', ['active', 'cancelled'])
-          .gt('current_period_end', now.toISOString())
+          .gt('current_period_end', now.toISOString()),
+        adminClient
+          .from('subscription_payments')
+          .select('owner_id')
+          .eq('status', 'success'),
+      ])
+      if (activeOwnersRes.error) throw activeOwnersRes.error
+      if (activeSubsRes.error) throw activeSubsRes.error
+      if (paidPaymentsRes.error) throw paidPaymentsRes.error
 
-        const paidOwnerIds = new Set((activeSubs || []).map(s => s.owner_id))
-        const eligible = activeOwners.filter(o => !paidOwnerIds.has(o.id) && o.trial_ends_at)
+      const paidOwnerIds = new Set([
+        ...(activeSubsRes.data ?? []).map((s) => s.owner_id),
+        ...(paidPaymentsRes.data ?? []).map((p) => p.owner_id),
+      ])
+      const eligible = (activeOwnersRes.data ?? []).filter((o) => !paidOwnerIds.has(o.id) && o.trial_ends_at)
 
-        for (const owner of eligible) {
-          const oldEndsAt = new Date(owner.trial_ends_at!)
-          const newEndsAt = new Date(oldEndsAt.getTime() + diff * 24 * 60 * 60 * 1000)
+      for (const owner of eligible) {
+        const oldEndsAt = new Date(owner.trial_ends_at!)
+        const newEndsAt = new Date(oldEndsAt.getTime() + diff * 24 * 60 * 60 * 1000)
 
-          const { error: updateErr } = await adminClient
-            .from('profiles')
-            .update({ trial_ends_at: newEndsAt.toISOString() })
-            .eq('id', owner.id)
+        const { error: updateErr } = await adminClient
+          .from('profiles')
+          .update({ trial_ends_at: newEndsAt.toISOString() })
+          .eq('id', owner.id)
 
-          if (!updateErr) {
-            usersExtended++
-            try {
-              await adminClient.from('trial_extension_history').insert({
-                user_id: owner.id,
-                previous_duration_days: prevDuration,
-                new_duration_days: newDuration,
-                additional_days: diff,
-                config_version: configVersion,
-                previous_trial_ends_at: oldEndsAt.toISOString(),
-                new_trial_ends_at: newEndsAt.toISOString(),
-                extended_by: auth.actorId,
-              })
-            } catch {
-              // Non-blocking if table missing
-            }
-          }
+        if (updateErr) {
+          console.error('Failed extending trial for owner:', owner.id, updateErr.message)
+          continue
+        }
+        usersExtended++
+        const { error: histErr } = await adminClient.from('trial_extension_history').insert({
+          user_id: owner.id,
+          previous_duration_days: prevDuration,
+          new_duration_days: newDuration,
+          additional_days: diff,
+          config_version: configVersion,
+          previous_trial_ends_at: oldEndsAt.toISOString(),
+          new_trial_ends_at: newEndsAt.toISOString(),
+          extended_by: auth.actorId,
+        })
+        if (histErr) {
+          console.warn('Unable to write trial_extension_history:', histErr.message)
         }
       }
     }
 
-    // 4. Record audit log
     await writeSuperAdminAudit(
       adminClient,
       auth.actorId,
@@ -276,4 +277,3 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   return POST(request)
 }
-

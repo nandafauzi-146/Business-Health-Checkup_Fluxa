@@ -48,10 +48,23 @@ function isTrustedOrigin(origin: string): boolean {
   }
 }
 
+function normalizeEnvOrigin(raw?: string | null): string | null {
+  if (!raw?.trim()) return null
+  const trimmed = raw.trim()
+  const withScheme = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+    ? trimmed
+    : `https://${trimmed}`
+  try {
+    return new URL(withScheme).origin
+  } catch {
+    return null
+  }
+}
+
 export function getSiteUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+  const configured = normalizeEnvOrigin(process.env.NEXT_PUBLIC_SITE_URL)
   if (configured) {
-    return configured.replace(/\/+$/, '')
+    return configured
   }
 
   if (typeof window !== 'undefined' && window.location?.origin) {
@@ -59,11 +72,11 @@ export function getSiteUrl(): string {
   }
 
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/\/+$/, '')}`
+    return normalizeEnvOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL) ?? PRODUCTION_SITE_URL
   }
 
   if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL.replace(/\/+$/, '')}`
+    return normalizeEnvOrigin(process.env.VERCEL_URL) ?? PRODUCTION_SITE_URL
   }
 
   if (process.env.NODE_ENV === 'production') {
@@ -78,18 +91,18 @@ export function getSiteUrl(): string {
  * preventing Host/Origin header injection and Open Redirect attacks.
  */
 export function getRequestOrigin(request?: Request): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+  const configured = normalizeEnvOrigin(process.env.NEXT_PUBLIC_SITE_URL)
   const isProd = process.env.NODE_ENV === 'production'
 
   if (configured && (isProd || !configured.includes('localhost'))) {
-    return configured.replace(/\/+$/, '')
+    return configured
   }
 
   if (request) {
     try {
       const parsed = new URL(request.url)
       if (parsed.origin && isTrustedOrigin(parsed.origin)) {
-        return parsed.origin.replace(/\/+$/, '')
+        return parsed.origin
       }
     } catch {
       // ignore parsing error
@@ -97,10 +110,14 @@ export function getRequestOrigin(request?: Request): string {
 
     const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0].trim()
     const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'http' ? 'http' : 'https'
-    if (forwardedHost) {
-      const candidate = `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, '')
+    if (forwardedHost && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(forwardedHost)) {
+      const candidate = `${forwardedProto}://${forwardedHost}`
       if (isTrustedOrigin(candidate)) {
-        return candidate
+        try {
+          return new URL(candidate).origin
+        } catch {
+          // ignore invalid candidate
+        }
       }
     }
   }

@@ -4,6 +4,9 @@ import type { Database } from "@/lib/supabase/types";
 import { getUserFacingError } from "@/lib/user-facing-error";
 import { getSupabaseAdminClient } from "@backend/index";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function getErrorMessage(error: unknown, fallback: string) {
   return getUserFacingError(error, fallback);
 }
@@ -12,10 +15,6 @@ function getAdminClient() {
   return getSupabaseAdminClient();
 }
 
-/**
- * Resolves the trusted business_id for the caller.
- * If the caller is an owner and has no business record yet, it auto-creates one.
- */
 async function resolveCallerBusiness(
   adminClient: ReturnType<typeof getAdminClient>,
   callerId: string,
@@ -26,42 +25,29 @@ async function resolveCallerBusiness(
   if (existingBusinessId) return existingBusinessId;
 
   if (callerRole === "owner") {
-    // Check if businesses table has a row for this owner
-    try {
-      const { data: business } = await adminClient
-        .from("businesses")
-        .select("id")
-        .eq("owner_id", callerId)
-        .maybeSingle();
+    const { data: biz, error: bizError } = await adminClient
+      .from("businesses")
+      .upsert(
+        { owner_id: callerId, name: `${callerName.trim() || "Fluxa"} Store` },
+        { onConflict: "owner_id" },
+      )
+      .select("id")
+      .maybeSingle();
 
-      if (business?.id) {
-        // Link to profile
-        await adminClient
-          .from("profiles")
-          .update({ business_id: business.id })
-          .eq("id", callerId);
-        return business.id;
+    if (bizError) {
+      console.error("Unable to resolve/create business:", bizError);
+      return null;
+    }
+
+    if (biz?.id) {
+      const { error: linkErr } = await adminClient
+        .from("profiles")
+        .update({ business_id: biz.id })
+        .eq("id", callerId);
+      if (linkErr) {
+        console.error("Unable to link business_id to owner profile:", linkErr);
       }
-
-      // Auto-create business for owner
-      const { data: newBiz, error: createBizError } = await adminClient
-        .from("businesses")
-        .insert({
-          owner_id: callerId,
-          name: `${callerName.trim() || "Fluxa"} Store`,
-        })
-        .select("id")
-        .maybeSingle();
-
-      if (newBiz?.id) {
-        await adminClient
-          .from("profiles")
-          .update({ business_id: newBiz.id })
-          .eq("id", callerId);
-        return newBiz.id;
-      }
-    } catch (bizErr) {
-      console.warn("Unable to resolve/create business in businesses table:", bizErr);
+      return biz.id;
     }
   }
 
@@ -69,7 +55,7 @@ async function resolveCallerBusiness(
 }
 
 // GET: Ambil daftar staf milik bisnis pemanggil saja
-export async function GET(req: Request) {
+export async function GET() {
   try {
     const supabase = await createClient();
     const {
@@ -84,13 +70,14 @@ export async function GET(req: Request) {
     }
 
     const adminClient = getAdminClient();
-    const { data: callerProfile } = await adminClient
+    const { data: callerProfile, error: callerErr } = await adminClient
       .from("profiles")
       .select("id, role, full_name, approval_status, business_id")
       .eq("id", user.id)
       .maybeSingle();
 
     if (
+      callerErr ||
       !callerProfile ||
       callerProfile.approval_status !== "approved" ||
       !["admin", "owner", "super_admin"].includes(callerProfile.role)
@@ -101,13 +88,25 @@ export async function GET(req: Request) {
       );
     }
 
-    // Super Admin can see all or filter by query
     if (callerProfile.role === "super_admin") {
-      const { data: allUsers } = await adminClient
+      const { data: allUsers, error: allErr } = await adminClient
         .from("profiles")
         .select("id, full_name, role, phone, email, created_at, business_id")
-        .order("created_at", { ascending: false });
-      return NextResponse.json({ users: allUsers || [] });
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (allErr) throw allErr;
+      return NextResponse.json(
+        { users: allUsers || [] },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+
+    const { data: hasAccess, error: accessErr } = await supabase.rpc("is_admin_or_owner");
+    if (accessErr || !hasAccess) {
+      return NextResponse.json(
+        { error: "Masa aktif atau langganan usaha telah berakhir." },
+        { status: 403 },
+      );
     }
 
     const businessId = await resolveCallerBusiness(
@@ -121,7 +120,8 @@ export async function GET(req: Request) {
     let query = adminClient
       .from("profiles")
       .select("id, full_name, role, phone, email, created_at, business_id")
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(200);
 
     if (callerProfile.role === "admin") {
       query = query.eq("role", "kasir");
@@ -136,7 +136,10 @@ export async function GET(req: Request) {
     const { data: users, error: fetchError } = await query;
     if (fetchError) throw fetchError;
 
-    return NextResponse.json({ users: users || [] });
+    return NextResponse.json(
+      { users: users || [] },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (error: unknown) {
     console.error("API Error get users:", error);
     return NextResponse.json(
@@ -162,85 +165,121 @@ export async function POST(req: Request) {
     }
 
     const adminClient = getAdminClient();
-    const { data: callerProfile } = await adminClient
+    const { data: callerProfile, error: callerErr } = await adminClient
       .from("profiles")
       .select("id, role, approval_status, full_name, business_id")
       .eq("id", user.id)
       .maybeSingle();
 
     if (
+      callerErr ||
       !callerProfile ||
       callerProfile.approval_status !== "approved" ||
       !["admin", "owner", "super_admin"].includes(callerProfile.role)
     ) {
       return NextResponse.json(
-        {
-          error:
-            "Forbidden: Hanya Admin atau Owner yang dapat membuat pengguna.",
-        },
+        { error: "Forbidden: Hanya Admin atau Owner yang dapat membuat pengguna." },
         { status: 403 },
       );
     }
 
-    // Resolve tenant business
-    const businessId = await resolveCallerBusiness(
-      adminClient,
-      user.id,
-      callerProfile.role,
-      callerProfile.full_name,
-      callerProfile.business_id,
-    );
-
-    if (callerProfile.role !== "super_admin" && !businessId) {
-      return NextResponse.json(
-        { error: "Akun Anda belum terhubung ke data bisnis aktif." },
-        { status: 422 },
-      );
+    if (callerProfile.role !== "super_admin") {
+      const { data: hasAccess, error: accessErr } = await supabase.rpc("is_admin_or_owner");
+      if (accessErr || !hasAccess) {
+        return NextResponse.json(
+          { error: "Masa aktif atau langganan usaha telah berakhir." },
+          { status: 403 },
+        );
+      }
     }
 
-    const body = await req.json();
-    const { full_name, email, password, phone } = body;
-
-    if (!full_name || !email || !password) {
-      return NextResponse.json(
-        { error: "Nama lengkap, email, dan password wajib diisi." },
-        { status: 400 },
-      );
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return NextResponse.json({ error: "Format data tidak valid." }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
     }
 
-    if (password.length < 6) {
-      return NextResponse.json(
-        { error: "Password minimal 6 karakter." },
-        { status: 400 },
+    let businessId: string | null = null;
+    if (callerProfile.role === "super_admin") {
+      const requestedBizId = typeof body.business_id === "string" ? body.business_id.trim() : "";
+      if (!requestedBizId || !UUID_REGEX.test(requestedBizId)) {
+        return NextResponse.json(
+          { error: "Akun staf wajib ditautkan ke business_id yang valid." },
+          { status: 400 },
+        );
+      }
+      const { data: biz, error: bizErr } = await adminClient
+        .from("businesses")
+        .select("id")
+        .eq("id", requestedBizId)
+        .maybeSingle();
+      if (bizErr) throw bizErr;
+      if (!biz) {
+        return NextResponse.json({ error: "Bisnis tujuan tidak ditemukan." }, { status: 404 });
+      }
+      businessId = biz.id;
+    } else {
+      businessId = await resolveCallerBusiness(
+        adminClient,
+        user.id,
+        callerProfile.role,
+        callerProfile.full_name,
+        callerProfile.business_id,
       );
+      if (!businessId) {
+        return NextResponse.json(
+          { error: "Akun Anda belum terhubung ke data bisnis aktif." },
+          { status: 422 },
+        );
+      }
+    }
+
+    const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const phone = body.phone === undefined || body.phone === null ? null : typeof body.phone === "string" ? body.phone.trim() || null : undefined;
+
+    if (fullName.length < 2 || fullName.length > 120) {
+      return NextResponse.json({ error: "Nama lengkap wajib diisi (2–120 karakter)." }, { status: 400 });
+    }
+    if (email.length > 254 || !EMAIL_REGEX.test(email)) {
+      return NextResponse.json({ error: "Format email tidak valid." }, { status: 400 });
+    }
+    if (password.trim().length < 8 || password.length > 72) {
+      return NextResponse.json({ error: "Password minimal 8 dan maksimal 72 karakter." }, { status: 400 });
+    }
+    if (phone === undefined || (phone !== null && phone.length > 32)) {
+      return NextResponse.json({ error: "Nomor telepon tidak valid (maks 32 karakter)." }, { status: 400 });
     }
 
     // Guard: Admin HANYA boleh menambahkan akun kasir
-    let targetRole = "kasir";
+    let targetRole: "kasir" | "admin" = "kasir";
     if (
       (callerProfile.role === "owner" || callerProfile.role === "super_admin") &&
-      body.role &&
-      ["kasir", "admin"].includes(body.role)
+      (body.role === "kasir" || body.role === "admin")
     ) {
       targetRole = body.role;
     }
 
-    // 1. Buat user di Auth Supabase
-    const { data: authData, error: authError } =
-      await adminClient.auth.admin.createUser({
-        email: email.trim().toLowerCase(),
-        password,
-        email_confirm: true,
-        user_metadata: {
-          full_name: full_name.trim(),
-          role: targetRole,
-          phone: phone?.trim() || null,
-          business_id: businessId ?? null,
-        },
-      });
+    const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: fullName,
+        role: targetRole,
+        phone,
+        business_id: businessId,
+      },
+    });
 
     if (authError) {
-      const authErrorMessage = authError.message.toLowerCase()
+      const authErrorMessage = authError.message.toLowerCase();
       if (
         authError.code === "user_already_exists" ||
         authErrorMessage.includes("already been registered") ||
@@ -253,65 +292,49 @@ export async function POST(req: Request) {
       }
 
       return NextResponse.json(
-        {
-          error: getErrorMessage(
-            authError,
-            "Akun belum dapat dibuat. Silakan periksa data dan coba lagi.",
-          ),
-        },
+        { error: getErrorMessage(authError, "Akun belum dapat dibuat. Silakan periksa data dan coba lagi.") },
         { status: 400 },
       );
     }
 
     const createdUser = authData.user;
-
-    // 2. Simpan profil staf dengan penugasan business_id yang valid
-    const profilePayload: Record<string, unknown> = {
-      id: createdUser.id,
-      full_name: full_name.trim(),
-      role: targetRole,
-      phone: phone?.trim() || null,
-      email: email.trim().toLowerCase(),
-      approval_status: "approved",
-      approved_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    if (businessId) {
-      profilePayload.business_id = businessId;
-    }
+    const nowIso = new Date().toISOString();
 
     const { error: profileError } = await adminClient
       .from("profiles")
-      .upsert(profilePayload)
-      .select()
+      .upsert({
+        id: createdUser.id,
+        full_name: fullName,
+        role: targetRole,
+        phone,
+        email,
+        business_id: businessId,
+        approval_status: "approved",
+        approved_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select("id")
       .single();
 
     if (profileError) {
-      const { error: cleanupError } = await adminClient.auth.admin.deleteUser(
-        createdUser.id,
-      );
+      const { error: cleanupError } = await adminClient.auth.admin.deleteUser(createdUser.id);
       if (cleanupError) {
         console.error("Unable to remove user after profile upsert failed.", cleanupError);
       }
       console.error("Unable to save staff profile.", profileError);
-
-      return NextResponse.json(
-        { error: "Profil pengguna belum dapat disimpan." },
-        { status: 500 },
-      );
+      return NextResponse.json({ error: "Profil pengguna belum dapat disimpan." }, { status: 500 });
     }
 
     return NextResponse.json({
       success: true,
       user: {
         id: createdUser.id,
-        full_name: full_name.trim(),
+        full_name: fullName,
         role: targetRole,
-        phone: phone?.trim() || null,
-        email: email.trim().toLowerCase(),
+        phone,
+        email,
         business_id: businessId,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       },
     });
   } catch (error: unknown) {
@@ -332,28 +355,33 @@ export async function PUT(req: Request) {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json(
-        { error: "Unauthorized: Silakan login." },
-        { status: 401 },
-      );
+      return NextResponse.json({ error: "Unauthorized: Silakan login." }, { status: 401 });
     }
 
     const adminClient = getAdminClient();
-    const { data: callerProfile } = await adminClient
+    const { data: callerProfile, error: callerErr } = await adminClient
       .from("profiles")
       .select("id, role, approval_status, full_name, business_id")
       .eq("id", user.id)
       .maybeSingle();
 
     if (
+      callerErr ||
       !callerProfile ||
       callerProfile.approval_status !== "approved" ||
       !["admin", "owner", "super_admin"].includes(callerProfile.role)
     ) {
-      return NextResponse.json(
-        { error: "Forbidden: Hak akses ditolak." },
-        { status: 403 },
-      );
+      return NextResponse.json({ error: "Forbidden: Hak akses ditolak." }, { status: 403 });
+    }
+
+    if (callerProfile.role !== "super_admin") {
+      const { data: hasAccess, error: accessErr } = await supabase.rpc("is_admin_or_owner");
+      if (accessErr || !hasAccess) {
+        return NextResponse.json(
+          { error: "Masa aktif atau langganan usaha telah berakhir." },
+          { status: 403 },
+        );
+      }
     }
 
     const businessId = await resolveCallerBusiness(
@@ -364,28 +392,52 @@ export async function PUT(req: Request) {
       callerProfile.business_id,
     );
 
-    const body = await req.json();
-    const { id, full_name, phone, password } = body;
-
-    if (!id || !full_name) {
-      return NextResponse.json(
-        { error: "ID dan nama lengkap wajib diisi." },
-        { status: 400 },
-      );
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return NextResponse.json({ error: "Format data tidak valid." }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
     }
 
-    // Ambil target profile
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+    const phone = body.phone === undefined || body.phone === null ? null : typeof body.phone === "string" ? body.phone.trim() || null : undefined;
+    const rawPassword = body.password;
+
+    if (!UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: "ID pengguna tidak valid." }, { status: 400 });
+    }
+    if (fullName.length < 2 || fullName.length > 120) {
+      return NextResponse.json({ error: "Nama lengkap wajib diisi (2–120 karakter)." }, { status: 400 });
+    }
+    if (phone === undefined || (phone !== null && phone.length > 32)) {
+      return NextResponse.json({ error: "Nomor telepon tidak valid (maks 32 karakter)." }, { status: 400 });
+    }
+
+    let nextPassword: string | undefined;
+    if (rawPassword !== undefined && rawPassword !== null && rawPassword !== "") {
+      if (typeof rawPassword !== "string" || rawPassword.trim().length < 8 || rawPassword.length > 72) {
+        return NextResponse.json(
+          { error: "Password baru harus terdiri dari 8–72 karakter." },
+          { status: 400 },
+        );
+      }
+      nextPassword = rawPassword;
+    }
+
     const { data: targetProfile, error: targetError } = await adminClient
       .from("profiles")
-      .select("*")
+      .select("id, full_name, email, phone, role, business_id, approval_status")
       .eq("id", id)
       .maybeSingle();
 
-    if (targetError || !targetProfile) {
-      return NextResponse.json(
-        { error: "Pengguna tidak ditemukan." },
-        { status: 404 },
-      );
+    if (targetError) throw targetError;
+    if (!targetProfile) {
+      return NextResponse.json({ error: "Pengguna tidak ditemukan." }, { status: 404 });
     }
 
     if (targetProfile.role === "super_admin") {
@@ -395,7 +447,6 @@ export async function PUT(req: Request) {
       );
     }
 
-    // Multi-tenant check (fail-closed): Target user MUST belong to the caller's business
     if (callerProfile.role !== "super_admin") {
       if (!businessId || !targetProfile.business_id || targetProfile.business_id !== businessId) {
         return NextResponse.json(
@@ -411,7 +462,6 @@ export async function PUT(req: Request) {
       }
     }
 
-    // Guard: Admin HANYA boleh edit akun kasir
     if (callerProfile.role === "admin" && targetProfile.role !== "kasir") {
       return NextResponse.json(
         { error: "Akses ditolak: Admin hanya berwenang mengelola akun kasir." },
@@ -419,22 +469,34 @@ export async function PUT(req: Request) {
       );
     }
 
-    // Update profile (business_id is protected and cannot be changed via PUT)
-    const updateProfileData: Database["public"]["Tables"]["profiles"]["Update"] = {
-      full_name: full_name.trim(),
-      phone: phone?.trim() || null,
-      updated_at: new Date().toISOString(),
-    };
-
     let nextRole = targetProfile.role;
     if (
-      (callerProfile.role === "owner" || callerProfile.role === "super_admin") &&
-      body.role &&
-      ["kasir", "admin"].includes(body.role)
+      body.role !== undefined &&
+      body.role !== targetProfile.role
     ) {
-      updateProfileData.role = body.role;
-      nextRole = body.role;
+      // Cegah self-demotion dan perubahan role owner lewat endpoint staf
+      if (targetProfile.role === "owner" || targetProfile.id === user.id) {
+        return NextResponse.json(
+          { error: "Role akun Owner atau akun Anda sendiri tidak dapat diubah melalui menu staf." },
+          { status: 403 },
+        );
+      }
+      if (
+        (callerProfile.role === "owner" || callerProfile.role === "super_admin") &&
+        (body.role === "kasir" || body.role === "admin")
+      ) {
+        nextRole = body.role;
+      } else {
+        return NextResponse.json({ error: "Perubahan role tidak diizinkan." }, { status: 403 });
+      }
     }
+
+    const updateProfileData: Database["public"]["Tables"]["profiles"]["Update"] = {
+      full_name: fullName,
+      phone,
+      role: nextRole,
+      updated_at: new Date().toISOString(),
+    };
 
     const { error: updateProfErr } = await adminClient
       .from("profiles")
@@ -449,19 +511,18 @@ export async function PUT(req: Request) {
       );
     }
 
-    // Update auth metadata & password
     const authUpdatePayload: {
       user_metadata: Record<string, unknown>;
       password?: string;
     } = {
       user_metadata: {
-        full_name: full_name.trim(),
-        phone: phone?.trim() || null,
+        full_name: fullName,
+        phone,
         role: nextRole,
       },
     };
-    if (password && password.trim().length >= 6) {
-      authUpdatePayload.password = password.trim();
+    if (nextPassword) {
+      authUpdatePayload.password = nextPassword;
     }
 
     const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(
@@ -469,11 +530,19 @@ export async function PUT(req: Request) {
       authUpdatePayload,
     );
     if (authUpdateError) {
-      console.error("Auth account update failed after profile update:", authUpdateError);
+      // Rollback profile so auth & profile stay in sync
+      await adminClient
+        .from("profiles")
+        .update({
+          full_name: targetProfile.full_name,
+          phone: targetProfile.phone,
+          role: targetProfile.role,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      console.error("Auth account update failed; profile rolled back:", authUpdateError);
       return NextResponse.json(
-        {
-          error: "Profil tersimpan, tetapi perubahan pada akun belum dapat diselesaikan.",
-        },
+        { error: "Perubahan akun gagal diselesaikan. Data dikembalikan seperti semula." },
         { status: 502 },
       );
     }
@@ -481,10 +550,13 @@ export async function PUT(req: Request) {
     return NextResponse.json({
       success: true,
       user: {
-        ...targetProfile,
-        full_name: full_name.trim(),
-        phone: phone?.trim() || null,
+        id: targetProfile.id,
+        full_name: fullName,
+        email: targetProfile.email,
+        phone,
         role: nextRole,
+        business_id: targetProfile.business_id,
+        approval_status: targetProfile.approval_status,
       },
     });
   } catch (error: unknown) {
@@ -496,7 +568,7 @@ export async function PUT(req: Request) {
   }
 }
 
-// DELETE: Hapus akun staf (Terikat ketat ke bisnis pemanggil)
+// DELETE: Hapus akun staf (soft-deactivate bila masih terikat riwayat transaksi)
 export async function DELETE(req: Request) {
   try {
     const supabase = await createClient();
@@ -505,28 +577,33 @@ export async function DELETE(req: Request) {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json(
-        { error: "Unauthorized: Silakan login." },
-        { status: 401 },
-      );
+      return NextResponse.json({ error: "Unauthorized: Silakan login." }, { status: 401 });
     }
 
     const adminClient = getAdminClient();
-    const { data: callerProfile } = await adminClient
+    const { data: callerProfile, error: callerErr } = await adminClient
       .from("profiles")
       .select("id, role, approval_status, full_name, business_id")
       .eq("id", user.id)
       .maybeSingle();
 
     if (
+      callerErr ||
       !callerProfile ||
       callerProfile.approval_status !== "approved" ||
       !["admin", "owner", "super_admin"].includes(callerProfile.role)
     ) {
-      return NextResponse.json(
-        { error: "Forbidden: Hak akses ditolak." },
-        { status: 403 },
-      );
+      return NextResponse.json({ error: "Forbidden: Hak akses ditolak." }, { status: 403 });
+    }
+
+    if (callerProfile.role !== "super_admin") {
+      const { data: hasAccess, error: accessErr } = await supabase.rpc("is_admin_or_owner");
+      if (accessErr || !hasAccess) {
+        return NextResponse.json(
+          { error: "Masa aktif atau langganan usaha telah berakhir." },
+          { status: 403 },
+        );
+      }
     }
 
     const businessId = await resolveCallerBusiness(
@@ -538,43 +615,37 @@ export async function DELETE(req: Request) {
     );
 
     const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
+    const id = searchParams.get("id") || "";
 
-    if (!id) {
-      return NextResponse.json(
-        { error: "ID pengguna wajib disertakan." },
-        { status: 400 },
-      );
+    if (!UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: "ID pengguna tidak valid." }, { status: 400 });
     }
 
     if (id === user.id) {
-      return NextResponse.json(
-        { error: "Tidak dapat menghapus akun Anda sendiri." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Tidak dapat menghapus akun Anda sendiri." }, { status: 400 });
     }
 
     const { data: targetProfile, error: targetError } = await adminClient
       .from("profiles")
-      .select("*")
+      .select("id, full_name, role, business_id")
       .eq("id", id)
       .maybeSingle();
 
-    if (targetError || !targetProfile) {
-      return NextResponse.json(
-        { error: "Pengguna tidak ditemukan." },
-        { status: 404 },
-      );
+    if (targetError) throw targetError;
+    if (!targetProfile) {
+      return NextResponse.json({ error: "Pengguna tidak ditemukan." }, { status: 404 });
     }
 
     if (targetProfile.role === "super_admin") {
+      return NextResponse.json({ error: "Akun Super Admin tidak dapat dihapus." }, { status: 403 });
+    }
+    if (targetProfile.role === "owner") {
       return NextResponse.json(
-        { error: "Akun Super Admin tidak dapat dihapus." },
+        { error: "Akses ditolak: Akun Owner tidak dapat dihapus melalui menu staf." },
         { status: 403 },
       );
     }
 
-    // Multi-tenant check (fail-closed): Target user MUST belong to the caller's business
     if (callerProfile.role !== "super_admin") {
       if (!businessId || !targetProfile.business_id || targetProfile.business_id !== businessId) {
         return NextResponse.json(
@@ -582,15 +653,8 @@ export async function DELETE(req: Request) {
           { status: 403 },
         );
       }
-      if (targetProfile.role === "owner") {
-        return NextResponse.json(
-          { error: "Akses ditolak: Akun Owner tidak dapat dihapus melalui menu staf." },
-          { status: 403 },
-        );
-      }
     }
 
-    // Guard: Admin HANYA boleh hapus akun kasir
     if (callerProfile.role === "admin" && targetProfile.role !== "kasir") {
       return NextResponse.json(
         { error: "Akses ditolak: Admin hanya berwenang menghapus akun kasir." },
@@ -600,7 +664,29 @@ export async function DELETE(req: Request) {
 
     const { error: delAuthErr } = await adminClient.auth.admin.deleteUser(id);
     if (delAuthErr) {
-      await adminClient.from("profiles").delete().eq("id", id);
+      // Kemungkinan akun memiliki riwayat shift/penjualan/biaya (FK NOT NULL ON DELETE NO ACTION).
+      // Lakukan soft-deactivate agar histori tetap utuh dan akses langsung dicabut.
+      const { error: banErr } = await adminClient.auth.admin.updateUserById(id, {
+        ban_duration: "876000h",
+      });
+      const { error: deactivateProfErr } = await adminClient
+        .from("profiles")
+        .update({ approval_status: "rejected", updated_at: new Date().toISOString() })
+        .eq("id", id);
+
+      if (banErr || deactivateProfErr) {
+        console.error("Failed to delete or deactivate staff user:", { delAuthErr, banErr, deactivateProfErr });
+        return NextResponse.json(
+          { error: "Akun staf belum dapat dihapus atau dinonaktifkan. Silakan coba lagi." },
+          { status: 409 },
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        deactivated: true,
+        message: `Akun ${targetProfile.full_name} memiliki riwayat transaksi sehingga dinonaktifkan dan akses masuk dicabut.`,
+      });
     }
 
     return NextResponse.json({
