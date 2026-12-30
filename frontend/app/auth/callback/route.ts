@@ -93,6 +93,16 @@ export async function GET(request: Request) {
             )
           }
 
+          const { error: metadataError } = await adminClient.auth.admin.updateUserById(user.id, {
+            user_metadata: {
+              ...(user.user_metadata ?? {}),
+              onboarding_tour_pending: true,
+            },
+          })
+          if (metadataError) {
+            console.warn('Unable to mark onboarding_tour_pending for new Google OAuth user:', metadataError.message)
+          }
+
           // Hindari menyisipkan phone/PII berlebih ke query URL redirect
           return NextResponse.redirect(
             `${origin}/register?step=choice&fromGoogle=1&name=${encodeURIComponent(fullName.trim())}`

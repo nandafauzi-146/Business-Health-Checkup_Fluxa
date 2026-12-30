@@ -62,7 +62,7 @@ export default async function KasirLayout({ children }: { children: React.ReactN
         userId={user.id}
         role="kasir"
         userName={profile.full_name || 'Kasir'}
-        initialCompleted={Boolean(user.user_metadata?.onboarding_tour_done_v1)}
+        shouldAutoStart={user.user_metadata?.onboarding_tour_pending === true && !user.user_metadata?.onboarding_tour_done_v1}
         accessLocked={!hasAccess}
       />
     </div>

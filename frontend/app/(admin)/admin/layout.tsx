@@ -53,7 +53,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         userId={user.id}
         role="admin"
         userName={profile.full_name || 'Admin'}
-        initialCompleted={Boolean(user.user_metadata?.onboarding_tour_done_v1)}
+        shouldAutoStart={user.user_metadata?.onboarding_tour_pending === true && !user.user_metadata?.onboarding_tour_done_v1}
         accessLocked={!hasAccess}
       />
     </div>

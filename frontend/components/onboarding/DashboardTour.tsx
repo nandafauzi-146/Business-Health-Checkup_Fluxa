@@ -21,7 +21,7 @@ interface TourStep {
 interface DashboardTourProps {
   userId: string
   role: TourRole
-  initialCompleted: boolean
+  shouldAutoStart: boolean
   userName?: string
   accessLocked?: boolean
 }
@@ -240,7 +240,7 @@ function dispatchSidebarState(open: boolean) {
 export default function DashboardTour({
   userId,
   role,
-  initialCompleted,
+  shouldAutoStart,
   userName,
   accessLocked = false,
 }: DashboardTourProps) {
@@ -272,7 +272,7 @@ export default function DashboardTour({
     try {
       const supabase = createClient()
       void supabase.auth.updateUser({
-        data: { onboarding_tour_done_v1: true },
+        data: { onboarding_tour_pending: false, onboarding_tour_done_v1: true },
       }).catch(() => {
         // non-blocking metadata sync
       })
@@ -321,12 +321,12 @@ export default function DashboardTour({
       locallyDone = false
     }
 
-    if (!initialCompleted && !locallyDone) {
+    if (shouldAutoStart && !locallyDone) {
       const timer = window.setTimeout(() => openTour(), 600)
       return () => window.clearTimeout(timer)
     }
     return undefined
-  }, [isDashboardRoot, accessLocked, initialCompleted, storageKey, openTour])
+  }, [isDashboardRoot, accessLocked, shouldAutoStart, storageKey, openTour])
 
   // Manual replay listener
   useEffect(() => {

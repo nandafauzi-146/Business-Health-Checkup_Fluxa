@@ -275,6 +275,7 @@ export async function POST(req: Request) {
         role: targetRole,
         phone,
         business_id: businessId,
+        onboarding_tour_pending: true,
       },
     });
 

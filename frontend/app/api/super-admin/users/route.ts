@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: fullName, phone: phone || null },
+      user_metadata: { full_name: fullName, phone: phone || null, onboarding_tour_pending: true },
     })
     if (createError) {
       console.error('Super Admin createUser failed:', createError.message)

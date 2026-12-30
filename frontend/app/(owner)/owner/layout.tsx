@@ -96,7 +96,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
         userId={user.id}
         role="owner"
         userName={profile.full_name || 'Owner'}
-        initialCompleted={Boolean(user.user_metadata?.onboarding_tour_done_v1)}
+        shouldAutoStart={user.user_metadata?.onboarding_tour_pending === true && !user.user_metadata?.onboarding_tour_done_v1}
         accessLocked={accessLocked || isPendingSubscriber}
       />
     </div>

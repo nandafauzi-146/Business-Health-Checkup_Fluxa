@@ -160,6 +160,7 @@ export async function POST(request: Request) {
       user_metadata: {
         full_name: full_name.trim(),
         phone: normalizedPhone,
+        onboarding_tour_pending: true,
       },
     })
 
