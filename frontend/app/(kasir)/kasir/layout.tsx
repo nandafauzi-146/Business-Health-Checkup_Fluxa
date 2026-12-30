@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
+import DashboardTour from '@/components/onboarding/DashboardTour'
 import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
 
 export default async function KasirLayout({ children }: { children: React.ReactNode }) {
@@ -57,6 +58,13 @@ export default async function KasirLayout({ children }: { children: React.ReactN
           ) : children}
         </div>
       </div>
+      <DashboardTour
+        userId={user.id}
+        role="kasir"
+        userName={profile.full_name || 'Kasir'}
+        initialCompleted={Boolean(user.user_metadata?.onboarding_tour_done_v1)}
+        accessLocked={!hasAccess}
+      />
     </div>
     </UserScopedSWRProvider>
   )

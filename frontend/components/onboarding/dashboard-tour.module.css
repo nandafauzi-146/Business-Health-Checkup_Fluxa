@@ -1,0 +1,285 @@
+.tourRoot {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.tourRoot::backdrop {
+  background: transparent;
+}
+
+.backdropSvg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 10000;
+  display: block;
+  pointer-events: auto;
+}
+
+.backdropFill {
+  fill: rgba(15, 23, 42, 0.62);
+}
+
+:global([data-theme="dark"]) .backdropFill {
+  fill: rgba(2, 6, 23, 0.78);
+}
+
+.spotlightRing {
+  position: fixed;
+  z-index: 10001;
+  border-radius: 12px;
+  border: 2.5px solid var(--acc);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--acc) 26%, transparent),
+    0 0 24px color-mix(in srgb, var(--acc) 32%, transparent);
+  pointer-events: none;
+  transition:
+    top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tourPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes tourPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--acc) 24%, transparent),
+      0 0 20px color-mix(in srgb, var(--acc) 28%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 8px color-mix(in srgb, var(--acc) 14%, transparent),
+      0 0 30px color-mix(in srgb, var(--acc) 40%, transparent);
+  }
+}
+
+.card {
+  position: fixed;
+  z-index: 10002;
+  width: min(350px, calc(100vw - 24px));
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  padding: 18px 20px;
+  pointer-events: auto;
+  transition:
+    top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tourCardEnter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:global([data-theme="dark"]) .card {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
+}
+
+@keyframes tourCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accs);
+  color: var(--acc);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--mute);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.closeBtn:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.closeBtn:focus-visible {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.description {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--mute);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--acc);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stepCounter {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.btnGhost,
+.btnSecondary,
+.btnPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.btnGhost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--mute);
+  padding: 0 8px;
+}
+
+.btnGhost:hover {
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.btnSecondary {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.btnSecondary:hover {
+  border-color: var(--acc);
+  color: var(--acc);
+}
+
+.btnPrimary {
+  background: var(--acc);
+  border: 1px solid var(--acc);
+  color: #ffffff;
+  padding: 0 14px;
+}
+
+.btnPrimary:hover {
+  background: var(--acc-hover);
+  border-color: var(--acc-hover);
+}
+
+.btnPrimary:active,
+.btnSecondary:active,
+.btnGhost:active {
+  transform: scale(0.98);
+}
+
+.btnGhost:focus-visible,
+.btnSecondary:focus-visible,
+.btnPrimary:focus-visible {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .card {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    top: auto !important;
+    width: auto;
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlightRing,
+  .card,
+  .progressFill {
+    animation: none;
+    transition: none;
+  }
+}

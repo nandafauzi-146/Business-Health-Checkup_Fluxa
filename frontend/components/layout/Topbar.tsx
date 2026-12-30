@@ -3,7 +3,7 @@
 import {
   Bell, Search, Moon, Sun, RotateCcw, Package, Tag, Clock,
   Activity, TrendingUp, ShieldAlert, CheckCheck, X, ChevronRight,
-  Receipt, CreditCard, Sparkles, Check
+  Receipt, CreditCard, Sparkles, Check, HelpCircle
 } from 'lucide-react'
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react'
 import Link from 'next/link'
@@ -429,7 +429,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
   return (
     <div className="topbar">
       {isDashboardPage && (
-        <div ref={searchRef} className="dashboard-search-wrap">
+        <div ref={searchRef} className="dashboard-search-wrap" data-tour="topbar-search">
           <div className="search-pill">
             <Search size={17} aria-hidden="true" />
             <input
@@ -514,6 +514,25 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
 
       {/* Right side */}
       <div className="topbar-actions">
+        {effectiveRole !== 'super_admin' && (
+          <button
+            type="button"
+            className="icon-btn"
+            id="tour-replay-btn"
+            data-tour="topbar-tour-btn"
+            aria-label="Panduan interaktif dashboard"
+            title="Panduan Interaktif"
+            onClick={() => {
+              if (pathname === `/${effectiveRole}`) {
+                window.dispatchEvent(new CustomEvent('fluxa_start_onboarding_tour'))
+              } else {
+                router.push(`/${effectiveRole}?tour=1`)
+              }
+            }}
+          >
+            <HelpCircle size={15} />
+          </button>
+        )}
         <button
           type="button"
           className="icon-btn"
@@ -533,6 +552,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
             onClick={() => setNotifOpen(!notifOpen)}
             aria-label="Notifikasi"
             id="notif-btn"
+            data-tour="topbar-notif"
             style={{ position: 'relative' }}
             title={roleMeta.title}
           >

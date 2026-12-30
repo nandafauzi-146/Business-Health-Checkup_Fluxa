@@ -19,6 +19,22 @@ interface SidebarProps {
   activeShift?: any   // Hanya dipass untuk kasir — dipakai untuk cek shift sebelum logout
 }
 
+const TOUR_ATTR_BY_HREF: Record<string, string> = {
+  '/owner': 'nav-owner-dashboard',
+  '/owner/pengguna': 'nav-owner-users',
+  '/owner/stok': 'nav-owner-stok',
+  '/owner/rapor': 'nav-owner-rapor',
+  '/owner/laporan': 'nav-owner-laporan',
+  '/owner/langganan': 'nav-owner-langganan',
+  '/admin/produk': 'nav-admin-produk',
+  '/admin/stok': 'nav-admin-stok',
+  '/admin/shift': 'nav-admin-shift',
+  '/admin/transaksi': 'nav-admin-transaksi',
+  '/admin/pengguna': 'nav-admin-users',
+  '/kasir': 'nav-kasir-pos',
+  '/kasir/riwayat': 'nav-kasir-riwayat',
+}
+
 export default function Sidebar({ role, userName, activeShift: initialShift }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -27,12 +43,13 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
   const [pinnedOpen, setPinnedOpen] = useState(false)
   const [hoverOpen, setHoverOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [tourForceOpen, setTourForceOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const mobileTriggerRef = useRef<HTMLButtonElement>(null)
   const hoverCloseTimer = useRef<number | null>(null)
   const keyboardNavigationRef = useRef(false)
-  const isExpanded = pinnedOpen || hoverOpen || mobileOpen
+  const isExpanded = pinnedOpen || hoverOpen || mobileOpen || tourForceOpen
   const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(role === 'admin')
   const pendingRefundCount = role === 'admin'
     ? refundRequestsData?.requests.filter(request => request.status === 'pending').length || 0
@@ -69,6 +86,18 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
 
   useEffect(() => () => {
     if (hoverCloseTimer.current !== null) window.clearTimeout(hoverCloseTimer.current)
+  }, [])
+
+  useEffect(() => {
+    const handleTourSidebar = (event: Event) => {
+      const open = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open)
+      setTourForceOpen(open)
+      if (window.matchMedia('(max-width: 860px)').matches) {
+        setMobileOpen(open)
+      }
+    }
+    window.addEventListener('fluxa_tour_sidebar', handleTourSidebar)
+    return () => window.removeEventListener('fluxa_tour_sidebar', handleTourSidebar)
   }, [])
 
   useEffect(() => {
@@ -464,6 +493,7 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
                   <Link
                     key={item.href}
                     href={item.href}
+                    data-tour={TOUR_ATTR_BY_HREF[item.href]}
                     className={`nav-item sidebar-link ${isActive ? 'active' : ''}`}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
@@ -491,6 +521,7 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
         <div className="sidebar-logout">
           <button
             id="logout-btn"
+            data-tour="sidebar-logout"
             onClick={handleLogout}
             disabled={loggingOut}
             className="nav-item"

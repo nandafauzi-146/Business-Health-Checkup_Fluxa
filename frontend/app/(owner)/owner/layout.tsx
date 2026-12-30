@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import ChatAI from '@/components/owner/ChatAI'
+import DashboardTour from '@/components/onboarding/DashboardTour'
 import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
@@ -91,6 +92,13 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
       </div>
       {/* FluxAI Chat Widget — hanya aktif jika akses operasional terbuka dan memiliki langganan berbayar */}
       {!accessLocked && hasPaidSubscription && <ChatAI />}
+      <DashboardTour
+        userId={user.id}
+        role="owner"
+        userName={profile.full_name || 'Owner'}
+        initialCompleted={Boolean(user.user_metadata?.onboarding_tour_done_v1)}
+        accessLocked={accessLocked || isPendingSubscriber}
+      />
     </div>
     </UserScopedSWRProvider>
   )

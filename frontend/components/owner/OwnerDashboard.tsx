@@ -334,12 +334,14 @@ export default function OwnerDashboardClient({
         </div>
         <div className="owner-dashboard-actions">
           <span className="dashboard-period"><CalendarDays size={14} /> {monthLabel}</span>
-          <OwnerReportExport
-            report={report}
-            disabled={monthlySummary.length === 0}
-            label="Ekspor"
-            className="btn btn-primary"
-          />
+          <span data-tour="owner-export-btn" style={{ display: 'inline-flex' }}>
+            <OwnerReportExport
+              report={report}
+              disabled={monthlySummary.length === 0}
+              label="Ekspor"
+              className="btn btn-primary"
+            />
+          </span>
         </div>
       </header>
 

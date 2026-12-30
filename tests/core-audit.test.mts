@@ -28,6 +28,7 @@ const userError = await import('../frontend/lib/user-facing-error.ts')
 const calc = await import('../intelligence/services/business-health/calculator.ts')
 const cs = await import('../intelligence/ai/customer-service.ts')
 const siteUrl = await import('../frontend/lib/site-url.ts')
+const gemini = await import('../intelligence/ai/gemini.ts')
 
 // GF(256) helpers to verify Reed-Solomon codeword syndromes independently
 const GF_EXP = new Uint8Array(512)
@@ -378,5 +379,16 @@ describe('Deep Backend Audit Hardening Regressions', () => {
     assert.equal(Number.isFinite(res.cash_runway_months), true)
     assert.equal(Number.isFinite(res.health_score), true)
     assert.equal(res.cash_runway_months, 1)
+  })
+
+  it('uses the Gemini Developer API endpoint for generated models', () => {
+    assert.equal(
+      gemini.resolveGeminiEndpoint('gemini-3.5-flash-lite'),
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    )
+    assert.equal(
+      gemini.resolveGeminiEndpoint('gemini-2.5-flash'),
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+    )
   })
 })

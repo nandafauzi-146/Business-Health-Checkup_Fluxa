@@ -36,11 +36,16 @@ export interface GeminiCallResult {
 function getCandidateModels(): string[] {
   const configured = process.env.GEMINI_MODEL?.trim();
   const defaults = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
     'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.0-flash',
   ];
   return configured ? [configured, ...defaults.filter((m) => m !== configured)] : defaults;
+}
+
+export function resolveGeminiEndpoint(model: string): string {
+  const encodedModel = encodeURIComponent(model);
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
 }
 
 export async function callGeminiText(options: GeminiCallOptions): Promise<GeminiCallResult> {
@@ -74,7 +79,7 @@ export async function callGeminiText(options: GeminiCallOptions): Promise<Gemini
     const attemptTimeout = Math.min(perAttemptTimeoutMs, remainingMs);
 
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const endpoint = resolveGeminiEndpoint(model);
 
       const generationConfig: Record<string, unknown> = {
         temperature,
@@ -85,7 +90,7 @@ export async function callGeminiText(options: GeminiCallOptions): Promise<Gemini
       }
 
       const payload: Record<string, unknown> = {
-        system_instruction: { parts: [{ text: systemInstruction }] },
+        systemInstruction: { parts: [{ text: systemInstruction }] },
         contents,
         generationConfig,
       };
