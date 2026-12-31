@@ -81,8 +81,15 @@ function PaymentFinishContent() {
   const [snapReady, setSnapReady] = useState(false)
 
   const retryCountRef = useRef(0)
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hasAutoOpenedRef = useRef(false)
   const verifyPaymentRef = useRef<((isSilent?: boolean) => Promise<void>) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current)
+    }
+  }, [])
 
   // Dynamically load Midtrans snap.js script
   useEffect(() => {
@@ -140,7 +147,8 @@ function PaymentFinishContent() {
       if (response.status === 401) {
         if (retryCountRef.current < 3) {
           retryCountRef.current++
-          setTimeout(() => void verifyPaymentRef.current?.(isSilent), 2000)
+          if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current)
+          retryTimeoutRef.current = setTimeout(() => void verifyPaymentRef.current?.(isSilent), 2000)
           return
         }
         const returnUrl = orderId ? `/payment/finish?order_id=${encodeURIComponent(orderId)}` : '/payment/finish'
@@ -179,8 +187,9 @@ function PaymentFinishContent() {
     void verifyPayment(false)
   }, [verifyPayment])
 
-  // Open Midtrans Snap embedded in the current page
+  // Open Midtrans Snap embedded in the current page (skip synthetic Core API tokens like qris:/va:)
   const openEmbeddedSnap = useCallback((snapToken: string) => {
+    if (!snapToken || snapToken.startsWith('qris:') || snapToken.startsWith('va:')) return
     if (typeof window !== 'undefined' && window.snap?.pay) {
       window.snap.pay(snapToken, {
         onSuccess: () => {
@@ -193,28 +202,20 @@ function PaymentFinishContent() {
           void verifyPayment(false)
         },
         onClose: () => {
-          // Popup closed: perform a silent verification to check if payment actually went through
-          // Do NOT mark as cancelled or paid automatically
           void verifyPayment(true)
         },
       })
     }
   }, [verifyPayment])
 
-  // Auto-open Snap once when payment is retrieved and still pending
+  // Auto-open Snap once when payment is retrieved, still pending, and Snap script is genuinely ready
   useEffect(() => {
-    if (!loading && data?.status === 'pending' && data.snap_token && !hasAutoOpenedRef.current) {
-      hasAutoOpenedRef.current = true
-      // If snap script already ready, open immediately, else wait slightly
-      if (typeof window !== 'undefined' && window.snap?.pay) {
-        openEmbeddedSnap(data.snap_token)
-      } else {
-        const timer = setTimeout(() => {
-          if (data.snap_token && typeof window !== 'undefined' && window.snap?.pay) {
-            openEmbeddedSnap(data.snap_token)
-          }
-        }, 800)
-        return () => clearTimeout(timer)
+    const token = data?.snap_token
+    const isRealSnapToken = Boolean(token && !token.startsWith('qris:') && !token.startsWith('va:'))
+    if (!loading && data?.status === 'pending' && isRealSnapToken && snapReady && !hasAutoOpenedRef.current) {
+      if (typeof window !== 'undefined' && window.snap?.pay && token) {
+        hasAutoOpenedRef.current = true
+        openEmbeddedSnap(token)
       }
     }
   }, [loading, data, snapReady, openEmbeddedSnap])

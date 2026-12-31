@@ -92,6 +92,10 @@ type ChargeResult = {
   orderId?: string
   paymentMethod?: string
   qrCodeUrl?: string
+  qrString?: string
+  paymentUrl?: string
+  snapUrl?: string
+  snapToken?: string
   vaNumber?: string
   vaBank?: string
   expiryTime?: string
@@ -187,6 +191,10 @@ export default function SubscriptionPage() {
   const [chargeResult, setChargeResult] = useState<ChargeResult | null>(null)
   const [chargingMethod, setChargingMethod] = useState(false)
 
+  // QRIS Image asynchronous state
+  const [loadedQrKey, setLoadedQrKey] = useState<string | null>(null)
+  const [qrImageError, setQrImageError] = useState(false)
+
   // Status refresh loading state
   const [checkingStatus, setCheckingStatus] = useState(false)
   const [cancellingPayment, setCancellingPayment] = useState(false)
@@ -194,6 +202,8 @@ export default function SubscriptionPage() {
 
   const pollingTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const pollingCountRef = useRef(0)
+  const activeOrderIdRef = useRef<string | null>(null)
+  const chargingMethodRef = useRef(false)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -208,9 +218,9 @@ export default function SubscriptionPage() {
     if (!response.ok) throw new Error(result.error || 'Informasi subscription belum dapat dimuat.')
     setData(result)
     if (result.userProfile) {
-      if (result.userProfile.fullName) setCustomerName(result.userProfile.fullName)
-      if (result.userProfile.email) setCustomerEmail(result.userProfile.email)
-      if (result.userProfile.phone) setCustomerPhone(result.userProfile.phone)
+      if (result.userProfile.fullName) setCustomerName((prev) => prev || result.userProfile!.fullName)
+      if (result.userProfile.email) setCustomerEmail((prev) => prev || result.userProfile!.email)
+      if (result.userProfile.phone) setCustomerPhone((prev) => prev || result.userProfile!.phone || '')
     }
     setError('')
     return result
@@ -224,6 +234,54 @@ export default function SubscriptionPage() {
         const pending = res.payments.find((p) => p.status === 'pending')
         if (pending && !cancelled) {
           setShowPaymentModal(true)
+
+          // 1. Check sessionStorage for persisted charge details
+          let restored = false
+          if (typeof window !== 'undefined') {
+            try {
+              const cached = sessionStorage.getItem(`fluxa_charge_result:${pending.order_id}`)
+              if (cached) {
+                const parsed = JSON.parse(cached) as ChargeResult
+                if ((parsed.qrCodeUrl && parsed.qrCodeUrl.startsWith('data:')) || parsed.vaNumber) {
+                  setChargeResult(parsed)
+                  if (parsed.paymentMethod === 'bank_transfer' && parsed.vaBank) {
+                    setSelectedMethod(parsed.vaBank as SelectedMethod)
+                  } else if (parsed.paymentMethod === 'qris') {
+                    setSelectedMethod('qris')
+                  }
+                  restored = true
+                } else {
+                  sessionStorage.removeItem(`fluxa_charge_result:${pending.order_id}`)
+                }
+              }
+            } catch {}
+          }
+
+          // 2. If not in sessionStorage, retrieve active charge details from backend
+          if (!restored) {
+            void fetch(`/api/subscription/charge?orderId=${encodeURIComponent(pending.order_id)}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .then((chargeData: ChargeResult | null) => {
+                if (cancelled || !chargeData) return
+                if ((chargeData.qrCodeUrl && chargeData.qrCodeUrl.startsWith('data:')) || chargeData.vaNumber) {
+                  setChargeResult(chargeData)
+                  if (chargeData.paymentMethod === 'bank_transfer' && chargeData.vaBank) {
+                    setSelectedMethod(chargeData.vaBank as SelectedMethod)
+                  } else if (chargeData.paymentMethod === 'qris') {
+                    setSelectedMethod('qris')
+                  }
+                  if (typeof window !== 'undefined') {
+                    try {
+                      sessionStorage.setItem(`fluxa_charge_result:${pending.order_id}`, JSON.stringify(chargeData))
+                    } catch {}
+                  }
+                } else {
+                  setChargeResult(null)
+                  setSelectedMethod(null)
+                }
+              })
+              .catch(() => {})
+          }
         } else if (res.plans.length > 0 && !cancelled) {
           const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
           const targetPlanId = params?.get('planId')
@@ -268,8 +326,13 @@ export default function SubscriptionPage() {
   const activePendingPayment = data?.payments.find((p) => p.status === 'pending') ?? null
   const countdown = useCountdown(activePendingPayment?.expires_at ?? null)
 
+  useEffect(() => {
+    activeOrderIdRef.current = activePendingPayment?.order_id ?? null
+  }, [activePendingPayment?.order_id])
+
   // Server-side status synchronization
   const syncPaymentStatus = useCallback(async (orderId: string, silent = false) => {
+    if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
     if (!silent) setCheckingStatus(true)
     try {
       const res = await fetch('/api/subscription/status', {
@@ -280,9 +343,19 @@ export default function SubscriptionPage() {
       const result = await res.json() as { status?: string; verified?: boolean; error?: string }
       if (!res.ok) throw new Error(result.error || 'Gagal memeriksa status pembayaran.')
 
+      // Ignore stale background polls from an older order replaced when switching payment methods
+      if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
+
       await load()
 
+      if (silent && (chargingMethodRef.current || activeOrderIdRef.current !== orderId)) return
+
       if (result.status === 'success') {
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.removeItem(`fluxa_charge_result:${orderId}`)
+          } catch {}
+        }
         setShowPaymentModal(false)
         setChargeResult(null)
         setSelectedMethod(null)
@@ -292,6 +365,11 @@ export default function SubscriptionPage() {
           router.push('/owner')
         }, 1500)
       } else if (result.status === 'expired' || result.status === 'failed' || result.status === 'cancelled') {
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.removeItem(`fluxa_charge_result:${orderId}`)
+          } catch {}
+        }
         setChargeResult(null)
         setSelectedMethod(null)
         setError(`Status pembayaran: ${paymentStatusLabels[result.status]?.label ?? result.status}. Silakan coba bayar kembali.`)
@@ -303,35 +381,45 @@ export default function SubscriptionPage() {
     } finally {
       if (!silent) setCheckingStatus(false)
     }
-  }, [load])
+  }, [load, router])
+
+  const activePendingOrderId = activePendingPayment?.order_id ?? null
 
   // Auto-polling for active pending payments (every 5 seconds, up to 36 times = 3 minutes)
   useEffect(() => {
-    if (!activePendingPayment) {
+    if (!activePendingOrderId || chargingMethod) {
       if (pollingTimeoutRef.current) {
         clearTimeout(pollingTimeoutRef.current)
         pollingTimeoutRef.current = null
       }
-      pollingCountRef.current = 0
+      if (!activePendingOrderId) {
+        pollingCountRef.current = 0
+      }
       return
     }
 
+    let cancelled = false
+    const orderIdToPoll = activePendingOrderId
+
     const poll = async () => {
-      if (pollingCountRef.current >= 36) return
+      if (cancelled || pollingCountRef.current >= 36) return
       pollingCountRef.current += 1
-      await syncPaymentStatus(activePendingPayment.order_id, true)
-      pollingTimeoutRef.current = setTimeout(poll, 5000)
+      await syncPaymentStatus(orderIdToPoll, true)
+      if (!cancelled) {
+        pollingTimeoutRef.current = setTimeout(poll, 5000)
+      }
     }
 
     pollingTimeoutRef.current = setTimeout(poll, 5000)
 
     return () => {
+      cancelled = true
       if (pollingTimeoutRef.current) {
         clearTimeout(pollingTimeoutRef.current)
         pollingTimeoutRef.current = null
       }
     }
-  }, [activePendingPayment, syncPaymentStatus])
+  }, [activePendingOrderId, chargingMethod, syncPaymentStatus])
 
   // Open Midtrans Snap popup (routes to /payment/finish upon return)
   const openSnapPopup = (token: string, paymentUrl?: string | null, orderId?: string) => {
@@ -383,6 +471,12 @@ export default function SubscriptionPage() {
         throw new Error(result.error || 'Gagal membatalkan pembayaran.')
       }
 
+      if (typeof window !== 'undefined' && activePendingPayment) {
+        try {
+          sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
+        } catch {}
+      }
+
       setShowCancelConfirmModal(false)
       setShowPaymentModal(false)
       setChargeResult(null)
@@ -400,9 +494,18 @@ export default function SubscriptionPage() {
   // Handle Core API charge for QRIS or Bank Transfer
   async function handleMethodCharge(method: SelectedMethod, planId: string) {
     if (!method || chargingMethod) return
+    const previousOrderId = activePendingPayment?.order_id
+    if (pollingTimeoutRef.current) {
+      clearTimeout(pollingTimeoutRef.current)
+      pollingTimeoutRef.current = null
+    }
+    chargingMethodRef.current = true
     setChargingMethod(true)
+    setSelectedMethod(method)
     setError('')
     setChargeResult(null)
+    setQrImageError(false)
+    setLoadedQrKey(null)
 
     try {
       const body: Record<string, string> = { planId }
@@ -424,6 +527,31 @@ export default function SubscriptionPage() {
       const result = await res.json() as ChargeResult
       if (!res.ok) throw new Error(result.error || 'Gagal membuat pembayaran.')
 
+      const hasPaymentTarget = method === 'qris' ? Boolean(result.qrCodeUrl) : Boolean(result.vaNumber)
+      if (!hasPaymentTarget) {
+        throw new Error(
+          method === 'qris'
+            ? 'Kode QRIS belum berhasil dimuat dari Midtrans. Silakan coba lagi.'
+            : `Nomor Virtual Account ${BANK_LABELS[method] ?? method.toUpperCase()} belum berhasil dimuat dari Midtrans. Silakan coba lagi.`
+        )
+      }
+
+      if (result.orderId) {
+        activeOrderIdRef.current = result.orderId
+        pollingCountRef.current = 0
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          if (previousOrderId && previousOrderId !== result.orderId) {
+            sessionStorage.removeItem(`fluxa_charge_result:${previousOrderId}`)
+          }
+          if (result.orderId) {
+            sessionStorage.setItem(`fluxa_charge_result:${result.orderId}`, JSON.stringify(result))
+          }
+        } catch {}
+      }
+
       setChargeResult(result)
       setSelectedMethod(method)
       setSelectedPlanForCheckout(null)
@@ -432,8 +560,11 @@ export default function SubscriptionPage() {
       await load()
       setShowPaymentModal(true)
     } catch (err) {
+      setSelectedMethod(null)
       setError(err instanceof Error ? err.message : 'Gagal membuat pembayaran.')
+      void load().catch(() => {})
     } finally {
+      chargingMethodRef.current = false
       setChargingMethod(false)
     }
   }
@@ -904,37 +1035,124 @@ export default function SubscriptionPage() {
             {!countdown.isExpired ? (
               <>
                 {/* QRIS / VA Result Display */}
-                {chargeResult && chargeResult.qrCodeUrl && (
-                  <div className={styles.qrisResultCard}>
-                    <div className={styles.qrisResultHeader}>
-                      <QrCode size={20} color="#28765a" />
-                      <span>Scan QRIS untuk Membayar</span>
+                {chargeResult && chargeResult.qrCodeUrl && (() => {
+                  const currentQrKey = chargeResult.qrCodeUrl
+                  const isQrLoading = !qrImageError && loadedQrKey !== currentQrKey
+
+                  return (
+                    <div className={styles.qrisResultCard}>
+                      <div className={styles.qrisResultHeader}>
+                        <QrCode size={20} color="var(--acc)" />
+                        <span>Scan QRIS untuk Membayar</span>
+                      </div>
+
+                      <div className={styles.qrCodeContainer}>
+                        {isQrLoading && (
+                          <div className={styles.qrLoadingOverlay}>
+                            <Loader2 size={30} className={styles.spinner} color="var(--acc)" />
+                            <span className={styles.qrLoadingText}>Menyiapkan QR Code...</span>
+                          </div>
+                        )}
+
+                        {qrImageError ? (
+                          <div className={styles.qrErrorBox}>
+                            <AlertCircle size={32} color="#dc2626" />
+                            <p className={styles.qrErrorText}>
+                              Gambar QR Code belum dapat dimuat langsung.
+                            </p>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                className={styles.btnPrimary}
+                                style={{ fontSize: '0.8rem', padding: '6px 12px' }}
+                                onClick={() => {
+                                  const planId = data?.plans.find(p => p.name === activePendingPayment.plan_name)?.id
+                                  if (planId) void handleMethodCharge('qris', planId)
+                                }}
+                              >
+                                <RefreshCw size={13} />
+                                Terbitkan QRIS Sekarang
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.qrRetryBtn}
+                                onClick={() => {
+                                  setChargeResult(null)
+                                  setSelectedMethod(null)
+                                  if (typeof window !== 'undefined') {
+                                    sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
+                                  }
+                                }}
+                              >
+                                Pilih Metode Lain
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            key={currentQrKey}
+                            src={chargeResult.qrCodeUrl}
+                            alt="QR Code QRIS Pembayaran Fluxa"
+                            className={styles.qrCodeImage}
+                            width={220}
+                            height={220}
+                            onLoad={() => setLoadedQrKey(currentQrKey)}
+                            onError={() => setQrImageError(true)}
+                          />
+                        )}
+                      </div>
+
+                      {/* Alternative Payment Link */}
+                      {(() => {
+                        const candidateUrl = chargeResult.paymentUrl || chargeResult.snapUrl || activePendingPayment.snap_url || ''
+                        const safeAltUrl = /^https:\/\//i.test(candidateUrl) ? candidateUrl : ''
+                        if (!safeAltUrl) return null
+                        return (
+                          <div className={styles.qrisAlternativeUrlBox}>
+                            <div className={styles.qrisAlternativeUrlHeader}>
+                              <span>Kendala Scan QR?</span>
+                              <span style={{ fontSize: '11px', color: 'var(--mute)' }}>Tautan Pembayaran</span>
+                            </div>
+                            <div className={styles.qrisAlternativeActions}>
+                              <a
+                                href={safeAltUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.qrisAlternativeBtn}
+                              >
+                                <ExternalLink size={13} />
+                                Buka Link Pembayaran
+                              </a>
+                              <button
+                                type="button"
+                                className={styles.qrRetryBtn}
+                                onClick={() => handleCopy(safeAltUrl, 'altPaymentUrl')}
+                              >
+                                <Copy size={13} />
+                                {copiedText === 'altPaymentUrl' ? 'Tersalin!' : 'Salin Tautan'}
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })()}
+
+                      <div className={styles.qrisGuide}>
+                        <p className={styles.qrisGuideTitle}>
+                          <Info size={15} />
+                          Cara Membayar via QRIS:
+                        </p>
+                        <ol className={styles.qrisGuideList}>
+                          <li>Buka aplikasi e-wallet atau mobile banking Anda (GoPay, OVO, DANA, ShopeePay, BCA Mobile, Livin, BRImo, dll)</li>
+                          <li>Pilih menu <strong>Scan</strong> atau <strong>Bayar dengan QR</strong></li>
+                          <li>Arahkan kamera ke QR code di atas</li>
+                          <li>Konfirmasi pembayaran sebesar <strong>{money.format(activePendingPayment.amount)}</strong></li>
+                          <li>Status akan otomatis diperbarui setelah pembayaran berhasil</li>
+                        </ol>
+                      </div>
                     </div>
-                    <div className={styles.qrCodeContainer}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={chargeResult.qrCodeUrl}
-                        alt="QR Code QRIS Pembayaran"
-                        className={styles.qrCodeImage}
-                        width={220}
-                        height={220}
-                      />
-                    </div>
-                    <div className={styles.qrisGuide}>
-                      <p className={styles.qrisGuideTitle}>
-                        <Info size={15} />
-                        Cara Membayar via QRIS:
-                      </p>
-                      <ol className={styles.qrisGuideList}>
-                        <li>Buka aplikasi e-wallet atau mobile banking Anda (GoPay, OVO, DANA, ShopeePay, BCA Mobile, Livin, BRImo, dll)</li>
-                        <li>Pilih menu <strong>Scan</strong> atau <strong>Bayar dengan QR</strong></li>
-                        <li>Arahkan kamera ke QR code di atas</li>
-                        <li>Konfirmasi pembayaran sebesar <strong>{money.format(activePendingPayment.amount)}</strong></li>
-                        <li>Status akan otomatis diperbarui setelah pembayaran berhasil</li>
-                      </ol>
-                    </div>
-                  </div>
-                )}
+                  )
+                })()}
 
                 {chargeResult && chargeResult.vaNumber && (
                   <div className={styles.vaResultCard}>
@@ -974,7 +1192,7 @@ export default function SubscriptionPage() {
                 )}
 
                 {/* Method Selection Grid */}
-                {!chargeResult && (
+                {!(chargeResult?.qrCodeUrl || chargeResult?.vaNumber) && (
                   <div>
                     <p style={{ fontSize: '.88rem', fontWeight: 750, color: 'var(--ink)', margin: '0 0 10px' }}>
                       Pilih Metode Pembayaran:
@@ -1033,7 +1251,8 @@ export default function SubscriptionPage() {
                         </button>
                       ))}
                     </div>
-                    {/* Primary: Snap button & Cancel action */}
+
+                    {/* Primary: Snap button & Cancel action */}
                     <div style={{ marginTop: 14, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <button
                         type="button"
@@ -1061,12 +1280,22 @@ export default function SubscriptionPage() {
                 )}
 
                 {/* Change method after result */}
-                {chargeResult && (
+                {Boolean(chargeResult?.qrCodeUrl || chargeResult?.vaNumber) && (
                   <button
                     type="button"
                     className={styles.btnSecondary}
                     style={{ width: '100%' }}
-                    onClick={() => { setChargeResult(null); setSelectedMethod(null) }}
+                    onClick={() => {
+                      setChargeResult(null)
+                      setSelectedMethod(null)
+                      setQrImageError(false)
+                      setLoadedQrKey(null)
+                      if (typeof window !== 'undefined') {
+                        try {
+                          sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
+                        } catch {}
+                      }
+                    }}
                   >
                     Ganti Metode Pembayaran
                   </button>

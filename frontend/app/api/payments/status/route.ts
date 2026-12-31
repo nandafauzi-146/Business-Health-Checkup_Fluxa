@@ -219,9 +219,11 @@ export async function GET(request: Request) {
     const result = midtransRes.data
     const grossAmount = typeof result.gross_amount === 'string'
       ? Math.round(Number.parseFloat(result.gross_amount))
-      : Number(result.gross_amount)
+      : typeof result.gross_amount === 'number'
+        ? Math.round(result.gross_amount)
+        : Number.NaN
 
-    if (grossAmount && grossAmount !== payment.amount) {
+    if (!Number.isFinite(grossAmount) || grossAmount !== payment.amount) {
       return NextResponse.json({ error: 'Nominal transaksi tidak cocok dengan Midtrans.' }, { status: 400 })
     }
 
@@ -267,7 +269,7 @@ export async function GET(request: Request) {
           old_data: { status: payment.status },
           new_data: {
             status: mappedStatus,
-            order_id: orderId,
+            order_id: payment.order_id,
             transaction_id: transactionId,
             payment_type: typeof result.payment_type === 'string' ? result.payment_type : 'unknown',
           },
@@ -312,7 +314,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   // Allow POST requests with JSON body as well for compatibility
   try {
-    const auth = await requireAuthenticatedUser()
+    const auth = await requireAuthenticatedUser(request)
     if (auth.response) return auth.response
     if (!auth.user) return NextResponse.json({ error: 'Sesi tidak valid.' }, { status: 401 })
 

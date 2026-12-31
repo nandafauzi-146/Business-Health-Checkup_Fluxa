@@ -2,14 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  AlertCircle,
   Check,
   CheckCircle2,
   Clock3,
   CreditCard,
-  Filter,
   LoaderCircle,
-  LogOut,
   AlertTriangle,
   RefreshCw,
   Rocket,
@@ -21,8 +18,6 @@ import {
   Phone,
   CalendarDays,
 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog'
 import styles from './registration-approvals.module.css'
@@ -74,6 +69,8 @@ const paymentStatusLabels: Record<string, { label: string; color: string }> = {
 
 export default function RegistrationApprovals() {
   const [registrations, setRegistrations] = useState<Registration[]>([])
+  const [counts, setCounts] = useState<{ pending: number; subscribe: number; approved: number } | null>(null)
+  const [trialDurationDays, setTrialDurationDays] = useState<number>(7)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -99,9 +96,18 @@ export default function RegistrationApprovals() {
       const response = await fetch(`/api/super-admin/registrations?${params.toString()}`, {
         cache: 'no-store',
       })
-      const result: { registrations?: Registration[]; error?: string } = await response.json()
+      const result: {
+        registrations?: Registration[]
+        counts?: { pending: number; subscribe: number; approved: number }
+        trialDurationDays?: number
+        error?: string
+      } = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(result.error || 'Pendaftar belum dapat dimuat.')
       setRegistrations(result.registrations || [])
+      if (result.counts) setCounts(result.counts)
+      if (typeof result.trialDurationDays === 'number' && result.trialDurationDays > 0) {
+        setTrialDurationDays(result.trialDurationDays)
+      }
     } catch (loadError) {
       console.error('Unable to load approval queue.', loadError)
       setError(getUserFacingError(loadError, 'Daftar pendaftar belum dapat dimuat. Silakan coba lagi.'))
@@ -111,32 +117,19 @@ export default function RegistrationApprovals() {
   }, [statusFilter, pathFilter])
 
   useEffect(() => {
-    let cancelled = false
-    async function fetchQueue() {
-      try {
-        const params = new URLSearchParams()
-        if (statusFilter !== 'all') params.set('status', statusFilter)
-        if (pathFilter !== 'all') params.set('path', pathFilter)
+    void loadRegistrations()
+  }, [loadRegistrations])
 
-        const response = await fetch(`/api/super-admin/registrations?${params.toString()}`, {
-          cache: 'no-store',
-        })
-        const result: { registrations?: Registration[]; error?: string } = await response.json()
-        if (!response.ok) throw new Error(result.error || 'Pendaftar belum dapat dimuat.')
-        if (!cancelled) setRegistrations(result.registrations || [])
-      } catch (loadError) {
-        console.error('Unable to load approval queue.', loadError)
-        if (!cancelled) setError(getUserFacingError(loadError, 'Daftar pendaftar belum dapat dimuat. Silakan coba lagi.'))
-      } finally {
-        if (!cancelled) setLoading(false)
+  useEffect(() => {
+    if (!rejectingItem) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && processingId === null) {
+        setRejectingItem(null)
       }
     }
-
-    void fetchQueue()
-    return () => {
-      cancelled = true
-    }
-  }, [statusFilter, pathFilter])
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [rejectingItem, processingId])
 
   async function handleApprove(registration: Registration) {
     setProcessingId(registration.id)
@@ -200,16 +193,16 @@ export default function RegistrationApprovals() {
       await loadRegistrations()
     } catch (processError) {
       console.error('Unable to reject registration.', processError)
-      setError(processError instanceof Error ? processError.message : 'Gagal memproses penolakan.')
+      setError(getUserFacingError(processError, 'Penolakan pendaftaran belum dapat diproses. Silakan coba lagi.'))
     } finally {
       setProcessingId(null)
     }
   }
 
-  // Calculate statistics from current dataset
-  const pendingCount = registrations.filter((r) => r.approval_status === 'pending').length
-  const subscribeCount = registrations.filter((r) => r.registration_path === 'subscribe').length
-  const approvedCount = registrations.filter((r) => r.approval_status === 'approved').length
+  // Use unfiltered totals from API when available so stats don't drop to 0 on filter change
+  const pendingCount = counts?.pending ?? registrations.filter((r) => r.approval_status === 'pending').length
+  const subscribeCount = counts?.subscribe ?? registrations.filter((r) => r.registration_path === 'subscribe').length
+  const approvedCount = counts?.approved ?? registrations.filter((r) => r.approval_status === 'approved').length
 
   return (
     <main className={styles.page}>
@@ -219,7 +212,7 @@ export default function RegistrationApprovals() {
             <span className={styles.eyebrow}>MANAJEMEN PENDAFTARAN</span>
             <h1>Persetujuan & Jalur Pendaftaran</h1>
             <p>
-              Kelola pendaftar baru dari jalur <strong>Langganan Langsung</strong> (auto-approved via pembayaran) dan <strong>Free Trial 7 Hari</strong> (verifikasi manual).
+              Kelola pendaftar baru dari jalur <strong>Langganan Langsung</strong> (auto-approved via pembayaran) dan <strong>Free Trial {trialDurationDays} Hari</strong> (verifikasi manual).
             </p>
           </div>
           <button
@@ -363,7 +356,7 @@ export default function RegistrationApprovals() {
                         </span>
                       ) : (
                         <span className={`${styles.badge} ${styles.badgeTrial}`}>
-                          <Sparkles size={11} /> Free Trial (7 Hari)
+                          <Sparkles size={11} /> Free Trial ({trialDurationDays} Hari)
                         </span>
                       )}
 
@@ -384,7 +377,11 @@ export default function RegistrationApprovals() {
                       )}
                     </div>
 
-                    <a href={`mailto:${item.email || ''}`}>{item.email || 'Email tidak tersedia'}</a>
+                    {item.email ? (
+                      <a href={`mailto:${item.email}`}>{item.email}</a>
+                    ) : (
+                      <span style={{ fontSize: 13, color: 'var(--mute)' }}>Email tidak tersedia</span>
+                    )}
 
                     {/* Meta contacts and dates */}
                     <div className={styles.meta}>
@@ -534,7 +531,7 @@ export default function RegistrationApprovals() {
           onClose={() => setApprovingItem(null)}
           onConfirm={() => handleApprove(approvingItem)}
           title="Setujui pendaftaran?"
-          message={<>Pendaftaran <strong>{approvingItem.full_name}</strong> akan disetujui dan akses pengguna diaktifkan. Trial 7 hari akan dimulai.</>}
+          message={<>Pendaftaran <strong>{approvingItem.full_name}</strong> akan disetujui dan akses pengguna diaktifkan. Trial {trialDurationDays} hari akan dimulai.</>}
           confirmLabel="Setujui & Beri Akses"
           variant="primary"
           icon="info"

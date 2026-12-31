@@ -50,6 +50,15 @@ function formatDate(d: string | null) {
   return new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+function getDebtPaymentErrorMessage(error: unknown) {
+  const code = error && typeof error === 'object' ? Reflect.get(error, 'code') : undefined
+  if (code === 'PGRST202' || code === '42883' || code === 'PGRST203') {
+    return 'Fitur pembayaran cicilan belum aktif di database. Minta administrator menjalankan migrasi 0037_fix_business_debt_payment.sql di Supabase, lalu coba lagi.'
+  }
+
+  return getUserFacingError(error, 'Pembayaran belum dapat dicatat. Silakan coba lagi.')
+}
+
 export default function DebtReceivablesClient({
   initialData,
   initialCategories,
@@ -188,14 +197,27 @@ export default function DebtReceivablesClient({
     }
     setCatSaving(true)
     try {
-      const { error } = await supabase
-        .from('debt_categories')
-        .update({ name })
-        .eq('id', id)
-      if (error) throw error
-      setCategories(prev =>
-        prev.map(c => c.id === id ? { ...c, name } : c).sort((a, b) => a.name.localeCompare(b.name))
-      )
+      if (id.startsWith('default-')) {
+        const { data: { user } } = await supabase.auth.getUser()
+        const { data: inserted, error } = await supabase
+          .from('debt_categories')
+          .insert({ name, created_by: user?.id })
+          .select('id, name')
+          .single()
+        if (error) throw error
+        setCategories(prev =>
+          prev.map(c => c.id === id ? inserted : c).sort((a, b) => a.name.localeCompare(b.name))
+        )
+      } else {
+        const { error } = await supabase
+          .from('debt_categories')
+          .update({ name })
+          .eq('id', id)
+        if (error) throw error
+        setCategories(prev =>
+          prev.map(c => c.id === id ? { ...c, name } : c).sort((a, b) => a.name.localeCompare(b.name))
+        )
+      }
       setEditingCatId(null)
       setEditingCatName('')
       showToast(`Kategori berhasil diubah menjadi "${name}"`)
@@ -210,6 +232,11 @@ export default function DebtReceivablesClient({
     const inUse = data.some(d => d.category === name)
     if (inUse) {
       showToast(`Kategori "${name}" masih digunakan oleh transaksi, sehingga tidak dapat dihapus.`, 'bad')
+      return
+    }
+    if (id.startsWith('default-')) {
+      setCategories(prev => prev.filter(c => c.id !== id))
+      showToast(`Kategori bawaan "${name}" disembunyikan dari daftar.`)
       return
     }
     setCatSaving(true)
@@ -342,7 +369,8 @@ export default function DebtReceivablesClient({
       setPayAmount('')
       setPayNote('')
     } catch (err) {
-      showToast(getUserFacingError(err, 'Pembayaran belum dapat dicatat. Silakan coba lagi.'), 'bad')
+      console.error('[debt-receivables] Could not record installment payment:', err)
+      showToast(getDebtPaymentErrorMessage(err), 'bad')
     } finally {
       setSaving(false)
     }

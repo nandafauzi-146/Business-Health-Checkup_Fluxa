@@ -13,7 +13,10 @@ function parseDate(value: string | null, exclusive = false) {
 }
 
 function csvCell(value: string | number | null) {
-  const text = String(value ?? '')
+  let text = String(value ?? '')
+  if (typeof value === 'string' && /^[\s]*[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`
+  }
   return `"${text.replaceAll('"', '""')}"`
 }
 

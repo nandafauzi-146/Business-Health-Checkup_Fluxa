@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Search, Plus, Minus, Trash2, ShoppingCart, CreditCard, X, Check, Wallet, ArrowRight, Tag, ChevronDown, Percent, DollarSign as DollarIcon, Flame, Zap, Sparkles, Printer, AlertCircle, Info, Coffee, CookingPot, Wheat, Package, CircleCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { BukaShiftModal } from '@/components/pos/KasMasukModal'
@@ -133,6 +133,7 @@ export default function POSClient({
   const [showCheckout, setShowCheckout] = useState(false)
   const [cashInput, setCashInput] = useState('')
   const [processing, setProcessing] = useState(false)
+  const processingRef = useRef(false)
   const [receipt, setReceipt] = useState<CompletedReceipt | null>(null)
   const [toast, setToast] = useState('')
 
@@ -450,7 +451,8 @@ export default function POSClient({
   const removeFromCart = (id: string) => setCart(prev => prev.filter(c => c.product_id !== id))
 
   const subtotal = cart.reduce((s, c) => s + c.sell_price * c.quantity, 0)
-  const discountAmount = parseInt(discount) || 0
+  const rawDiscount = parseInt(discount, 10) || 0
+  const discountAmount = Math.min(subtotal, Math.max(0, rawDiscount))
   const total = Math.max(0, subtotal - discountAmount)
   const parsedCash = cashInput ? parseInt(cashInput, 10) : 0
   const isCashMissing = payMethod === 'cash' && (!cashInput || parsedCash <= 0)
@@ -477,16 +479,23 @@ export default function POSClient({
     return Array.from(opts).sort((a, b) => a - b).slice(0, 4)
   }, [total])
 
-  // Re-validasi promo jika subtotal berubah (item dihapus/ditambah)
+  // Re-validasi dan hitung ulang promo jika subtotal berubah (item dihapus/ditambah)
   useEffect(() => {
-    if (selectedPromo && subtotal < selectedPromo.min_purchase) {
+    if (!selectedPromo) return
+    if (subtotal < selectedPromo.min_purchase) {
       setPromoError(`Promo ${selectedPromo.code} tidak berlaku lagi (total kurang dari minimum)`)
       setSelectedPromo(null)
       setDiscount('')
+      return
     }
-  }, [subtotal])
+    const recalculated = selectedPromo.type === 'percentage'
+      ? Math.floor((subtotal * selectedPromo.value) / 100)
+      : Math.min(selectedPromo.value, subtotal)
+    setDiscount(String(Math.max(0, recalculated)))
+  }, [subtotal, selectedPromo])
 
   const handleCheckout = async () => {
+    if (processingRef.current) return
     if (cart.length === 0) { showToast('Keranjang kosong!'); return }
     if (!activeShift) { showToast('Buka shift terlebih dahulu!'); return }
 
@@ -512,6 +521,7 @@ export default function POSClient({
       }
     }
 
+    processingRef.current = true
     setProcessing(true)
     try {
       const saleArgs = {
@@ -557,6 +567,7 @@ export default function POSClient({
       setSelectedPromo(null)
       setCashInput('')
       setShowCheckout(false)
+      void refreshProducts()
     } catch (err: unknown) {
       const errorDetails = err && typeof err === 'object'
         ? Object.fromEntries(
@@ -568,6 +579,7 @@ export default function POSClient({
       console.error('Checkout failed:', JSON.stringify(errorDetails))
       showToast(getCheckoutErrorMessage(err))
     } finally {
+      processingRef.current = false
       setProcessing(false)
     }
   }
@@ -1135,9 +1147,16 @@ export default function POSClient({
                         id="discount-input"
                         className="input"
                         type="number"
+                        min={0}
+                        max={subtotal}
                         placeholder="0"
                         value={discount}
-                        onChange={e => setDiscount(e.target.value)}
+                        onChange={e => {
+                          const raw = e.target.value
+                          if (raw === '') { setDiscount(''); return }
+                          const num = Math.max(0, Math.min(subtotal, parseInt(raw, 10) || 0))
+                          setDiscount(String(num))
+                        }}
                         style={{ padding: '5px 10px', fontSize: 12 }}
                       />
                     </div>
@@ -1228,7 +1247,7 @@ export default function POSClient({
               <div style={{ marginBottom: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <label className="label" htmlFor="cash-input" style={{ margin: 0, fontWeight: 600 }}>
-                    Uang diterima (Rp) <span style={{ color: 'var(--err)', fontWeight: 700 }}>*wajib diisi</span>
+                    Uang diterima (Rp) <span style={{ color: 'var(--bad)', fontWeight: 700 }}>*wajib diisi</span>
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--mute)' }}>
                     Tagihan: <strong>{formatRp(total)}</strong>
@@ -1255,7 +1274,7 @@ export default function POSClient({
                       borderColor: !cashInput
                         ? 'var(--line)'
                         : parsedCash < total
-                        ? 'var(--err)'
+                        ? 'var(--bad)'
                         : 'var(--ok)',
                       background: !cashInput
                         ? 'var(--panel)'
@@ -1306,14 +1325,14 @@ export default function POSClient({
 
                 {/* Validation Status */}
                 {isCashMissing && (
-                  <div style={{ marginTop: 8, padding: '7px 10px', background: 'rgba(239, 68, 68, 0.08)', borderRadius: 8, fontSize: 12, color: 'var(--err)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ marginTop: 8, padding: '7px 10px', background: 'rgba(239, 68, 68, 0.08)', borderRadius: 8, fontSize: 12, color: 'var(--bad)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <AlertCircle size={14} style={{ flexShrink: 0 }} />
                     <span>Uang diterima wajib diisi sebelum pembayaran dapat diproses.</span>
                   </div>
                 )}
 
                 {isCashUnder && (
-                  <div style={{ marginTop: 8, padding: '7px 10px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--err)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ marginTop: 8, padding: '7px 10px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--bad)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <AlertCircle size={14} style={{ flexShrink: 0 }} />
                     <span>Uang kurang {formatRp(total - parsedCash)}</span>
                   </div>

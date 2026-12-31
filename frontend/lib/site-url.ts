@@ -8,16 +8,46 @@
 export const PRODUCTION_SITE_URL = 'https://business-health-checkup-fluxa.vercel.app'
 export const DEFAULT_LOCAL_URL = 'http://localhost:3000'
 
-/**
- * Returns the configured production or base site URL.
- *
- * Priority order:
- * 1. NEXT_PUBLIC_SITE_URL environment variable
- * 2. In browser: window.location.origin
- * 3. Vercel deployment variables (VERCEL_PROJECT_PRODUCTION_URL / VERCEL_URL)
- * 4. Production fallback: PRODUCTION_SITE_URL
- * 5. Local development fallback: DEFAULT_LOCAL_URL
- */
+function getAllowedOrigins(): Set<string> {
+  const allowed = new Set<string>([PRODUCTION_SITE_URL, 'https://fluxa.id', 'https://www.fluxa.id'])
+
+  const addIfValid = (raw?: string | null) => {
+    if (!raw?.trim()) return
+    try {
+      const normalized = raw.startsWith('http://') || raw.startsWith('https://') ? raw : `https://${raw}`
+      allowed.add(new URL(normalized).origin)
+    } catch {
+      // ignore invalid URL env
+    }
+  }
+
+  addIfValid(process.env.NEXT_PUBLIC_SITE_URL)
+  addIfValid(process.env.VERCEL_PROJECT_PRODUCTION_URL)
+  addIfValid(process.env.VERCEL_URL)
+
+  if (process.env.NODE_ENV !== 'production') {
+    allowed.add('http://localhost:3000')
+    allowed.add('http://127.0.0.1:3000')
+  }
+
+  return allowed
+}
+
+function isTrustedOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    const allowed = getAllowedOrigins()
+    if (allowed.has(parsed.origin)) return true
+    if (process.env.NODE_ENV !== 'production' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function getSiteUrl(): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
   if (configured) {
@@ -44,10 +74,8 @@ export function getSiteUrl(): string {
 }
 
 /**
- * Resolves the request origin reliably on the server, taking into account:
- * - Explicit NEXT_PUBLIC_SITE_URL
- * - x-forwarded-host & x-forwarded-proto from reverse proxies (Vercel)
- * - Fallback to PRODUCTION_SITE_URL in production, or request.url origin in development
+ * Resolves the request origin safely against an explicit allowlist,
+ * preventing Host/Origin header injection and Open Redirect attacks.
  */
 export function getRequestOrigin(request?: Request): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
@@ -58,36 +86,28 @@ export function getRequestOrigin(request?: Request): string {
   }
 
   if (request) {
-    const forwardedHost = request.headers.get('x-forwarded-host')
-    const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
-    if (forwardedHost) {
-      return `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, '')
-    }
-
-    const originHeader = request.headers.get('origin')
-    if (originHeader && (isProd ? !originHeader.includes('localhost') : true)) {
-      return originHeader.replace(/\/+$/, '')
-    }
-
     try {
       const parsed = new URL(request.url)
-      if (parsed.origin && (isProd ? !parsed.origin.includes('localhost') : true)) {
+      if (parsed.origin && isTrustedOrigin(parsed.origin)) {
         return parsed.origin.replace(/\/+$/, '')
       }
     } catch {
       // ignore parsing error
+    }
+
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0].trim()
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'http' ? 'http' : 'https'
+    if (forwardedHost) {
+      const candidate = `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, '')
+      if (isTrustedOrigin(candidate)) {
+        return candidate
+      }
     }
   }
 
   return getSiteUrl()
 }
 
-/**
- * Builds an absolute URL with the correct base domain and destination path.
- *
- * @param path - The target path, e.g. '/login', '/owner/langganan', '/payment/finish'
- * @param request - Optional incoming Request for server-side origin detection
- */
 export function getAbsoluteUrl(path: string, request?: Request): string {
   const base = request ? getRequestOrigin(request) : getSiteUrl()
   const cleanPath = path.startsWith('/') ? path : `/${path}`

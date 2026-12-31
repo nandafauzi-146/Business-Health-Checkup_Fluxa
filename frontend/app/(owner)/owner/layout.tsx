@@ -8,7 +8,7 @@ import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   const headersList = await headers()
-  const pathname = headersList.get('x-next-url') || headersList.get('x-invoke-path') || ''
+  const pathname = headersList.get('x-pathname') || headersList.get('x-next-url') || headersList.get('x-invoke-path') || ''
   const isSubscriptionPage = pathname.includes('/owner/langganan')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

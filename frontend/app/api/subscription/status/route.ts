@@ -143,9 +143,11 @@ export async function POST(request: Request) {
     const result = midtransRes.data
     const grossAmount = typeof result.gross_amount === 'string'
       ? Math.round(Number.parseFloat(result.gross_amount))
-      : Number(result.gross_amount)
+      : typeof result.gross_amount === 'number'
+        ? Math.round(result.gross_amount)
+        : Number.NaN
 
-    if (grossAmount && grossAmount !== payment.amount) {
+    if (!Number.isFinite(grossAmount) || grossAmount !== payment.amount) {
       return NextResponse.json({ error: 'Nominal transaksi tidak cocok dengan Midtrans.' }, { status: 400 })
     }
 

@@ -191,6 +191,13 @@ export async function POST(req: Request) {
       callerProfile.business_id,
     );
 
+    if (callerProfile.role !== "super_admin" && !businessId) {
+      return NextResponse.json(
+        { error: "Akun Anda belum terhubung ke data bisnis aktif." },
+        { status: 422 },
+      );
+    }
+
     const body = await req.json();
     const { full_name, email, password, phone } = body;
 
@@ -388,11 +395,17 @@ export async function PUT(req: Request) {
       );
     }
 
-    // Multi-tenant check: Target user MUST belong to the caller's business
+    // Multi-tenant check (fail-closed): Target user MUST belong to the caller's business
     if (callerProfile.role !== "super_admin") {
-      if (businessId && targetProfile.business_id && targetProfile.business_id !== businessId) {
+      if (!businessId || !targetProfile.business_id || targetProfile.business_id !== businessId) {
         return NextResponse.json(
           { error: "Akses ditolak: Staf ini bukan anggota bisnis Anda." },
+          { status: 403 },
+        );
+      }
+      if (targetProfile.role === "owner" && targetProfile.id !== user.id) {
+        return NextResponse.json(
+          { error: "Akses ditolak: Anda tidak dapat mengubah akun pemilik lain." },
           { status: 403 },
         );
       }
@@ -561,11 +574,17 @@ export async function DELETE(req: Request) {
       );
     }
 
-    // Multi-tenant check: Target user MUST belong to the caller's business
+    // Multi-tenant check (fail-closed): Target user MUST belong to the caller's business
     if (callerProfile.role !== "super_admin") {
-      if (businessId && targetProfile.business_id && targetProfile.business_id !== businessId) {
+      if (!businessId || !targetProfile.business_id || targetProfile.business_id !== businessId) {
         return NextResponse.json(
           { error: "Akses ditolak: Staf ini bukan anggota bisnis Anda." },
+          { status: 403 },
+        );
+      }
+      if (targetProfile.role === "owner") {
+        return NextResponse.json(
+          { error: "Akses ditolak: Akun Owner tidak dapat dihapus melalui menu staf." },
           { status: 403 },
         );
       }

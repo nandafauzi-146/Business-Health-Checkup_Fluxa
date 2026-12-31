@@ -30,7 +30,7 @@ export async function applySubscriptionPayment(
   }
 
   const sendSuccessEmail = async () => {
-    if (status !== 'success') return
+    if (status !== 'success' || originalPayment.status === 'success') return
 
     try {
       const [
@@ -98,10 +98,16 @@ export async function applySubscriptionPayment(
       return { success: true }
     }
 
-    // If RPC failed (e.g. PGRST202 function not found), fall back to direct DB updates below
-    console.warn('RPC apply_midtrans_subscription_payment failed, using direct DB sync fallback:', rpcError.message || rpcError)
+    const isMissingRpc = rpcError.code === 'PGRST202' || rpcError.code === '42883'
+    if (!isMissingRpc) {
+      console.error('RPC apply_midtrans_subscription_payment rejected:', rpcError.code, rpcError.message)
+      return { success: false, error: rpcError.message || 'Gagal menerapkan status pembayaran.' }
+    }
+
+    console.warn('RPC apply_midtrans_subscription_payment not found, using direct DB sync fallback.')
   } catch (err) {
-    console.warn('RPC apply_midtrans_subscription_payment threw, using direct DB sync fallback:', err)
+    console.error('RPC apply_midtrans_subscription_payment threw:', err)
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal memproses pembayaran' }
   }
 
   // 2. Direct database updates via service-role Supabase client
@@ -121,36 +127,72 @@ export async function applySubscriptionPayment(
       return { success: true }
     }
     if (payment.status === 'success' && status !== 'refunded') {
-      await sendSuccessEmail()
       return { success: true }
     }
 
-    // Update subscription_payments record
-    const updatePayload: Record<string, unknown> = {
-      status,
-      gateway_transaction_id: transactionId || payment.gateway_transaction_id,
-      updated_at: new Date().toISOString(),
+    if (status === 'refunded' && payment.status !== 'success') {
+      return { success: false, error: 'Hanya pembayaran yang sudah berhasil dapat di-refund.' }
     }
+
+    // Update subscription_payments record using atomic conditional update
     if (status === 'success') {
-      updatePayload.paid_at = paidAt || new Date().toISOString()
+      const { data: updatedPayment, error: updatePaymentErr } = await admin
+        .from('subscription_payments')
+        .update({
+          status: 'success',
+          gateway_transaction_id: transactionId || payment.gateway_transaction_id,
+          paid_at: paidAt || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+        .not('status', 'in', '(success,refunded)')
+        .select('id')
+        .maybeSingle()
+
+      if (updatePaymentErr) throw updatePaymentErr
+      if (!updatedPayment) {
+        return { success: true }
+      }
+    } else if (status === 'refunded') {
+      const { data: updatedPayment, error: updatePaymentErr } = await admin
+        .from('subscription_payments')
+        .update({
+          status: 'refunded',
+          gateway_transaction_id: transactionId || payment.gateway_transaction_id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+        .eq('status', 'success')
+        .select('id')
+        .maybeSingle()
+
+      if (updatePaymentErr) throw updatePaymentErr
+      if (!updatedPayment) {
+        return { success: true }
+      }
+    } else {
+      const { error: updatePaymentErr } = await admin
+        .from('subscription_payments')
+        .update({
+          status,
+          gateway_transaction_id: transactionId || payment.gateway_transaction_id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+        .not('status', 'in', '(success,refunded)')
+
+      if (updatePaymentErr) throw updatePaymentErr
     }
 
-    const { error: updatePaymentErr } = await admin
-      .from('subscription_payments')
-      .update(updatePayload)
-      .eq('id', payment.id)
-
-    if (updatePaymentErr) throw updatePaymentErr
-
-    // Insert into webhook events ledger if table exists
+    // Insert into webhook events ledger idempotently
     try {
       const eventHash = `${orderId}:${status}:${transactionId || ''}`
-      await admin.from('midtrans_webhook_events').insert({
+      await admin.from('midtrans_webhook_events').upsert({
         event_hash: eventHash,
         order_id: orderId,
         transaction_status: status,
         transaction_id: transactionId,
-      })
+      }, { onConflict: 'event_hash' })
     } catch {
       // Non-critical, ignore if table doesn't exist
     }
@@ -160,6 +202,21 @@ export async function applySubscriptionPayment(
         .from('subscriptions')
         .update({ status: 'suspended', updated_at: new Date().toISOString() })
         .eq('owner_id', payment.owner_id)
+
+      if (payment.amount > 0) {
+        try {
+          await admin.from('platform_ledger_entries').upsert({
+            entry_type: 'reversal',
+            direction: 'debit',
+            amount: payment.amount,
+            currency: 'IDR',
+            source_type: 'subscription_payment',
+            source_id: payment.id,
+          }, { onConflict: 'entry_type,source_type,source_id', ignoreDuplicates: true })
+        } catch {
+          // Non-critical fallback
+        }
+      }
       return { success: true }
     }
 
@@ -168,20 +225,20 @@ export async function applySubscriptionPayment(
     }
 
     // === SUCCESS HANDLING ===
-    // 1. Auto-approve owner in profiles table
+    // 1. Auto-approve owner & close old trial window so future refunds do not re-grant trial access
     try {
+      const nowIso = new Date().toISOString()
       await admin
         .from('profiles')
         .update({
           approval_status: 'approved',
-          approved_at: new Date().toISOString(),
-          reviewed_at: new Date().toISOString(),
-          trial_ends_at: new Date().toISOString(),
+          approved_at: nowIso,
+          reviewed_at: nowIso,
+          trial_ends_at: nowIso,
         })
         .eq('id', payment.owner_id)
-        .eq('approval_status', 'pending')
     } catch (profileErr) {
-      console.warn('Failed to auto-approve profile:', profileErr)
+      console.warn('Failed to update owner profile on subscription success:', profileErr)
     }
 
     // 2. Compute subscription dates
@@ -228,17 +285,20 @@ export async function applySubscriptionPayment(
         .eq('id', payment.id)
     }
 
-    // 4. Try platform_ledger_entries (non-critical)
-    try {
-      await admin.from('platform_ledger_entries').insert({
-        entry_type: 'subscription_payment',
-        direction: 'credit',
-        amount: payment.amount,
-        source_type: 'subscription_payment',
-        source_id: payment.id,
-      })
-    } catch {
-      // Ignore if table or constraint differs
+    // 4. Try platform_ledger_entries idempotently (non-critical)
+    if (payment.amount > 0) {
+      try {
+        await admin.from('platform_ledger_entries').upsert({
+          entry_type: 'subscription_payment',
+          direction: 'credit',
+          amount: payment.amount,
+          currency: 'IDR',
+          source_type: 'subscription_payment',
+          source_id: payment.id,
+        }, { onConflict: 'entry_type,source_type,source_id', ignoreDuplicates: true })
+      } catch {
+        // Ignore if table or constraint differs
+      }
     }
 
     await sendSuccessEmail()

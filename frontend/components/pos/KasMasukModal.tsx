@@ -79,6 +79,7 @@ export function BukaShiftModal({ onSuccess, onCancel }: BukaShiftModalProps) {
   }
 
   const handleBuka = async () => {
+    if (loading) return
     if (!kasAwal.trim()) {
       setError('Masukkan nominal kas awal modal.')
       return
@@ -572,25 +573,13 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
         }
       }
 
-      // 3. Fallback konsisten dengan 4 kategori default admin Fluxa di database
-      const defaultCategories = [
-        { id: 'b53d1826-e768-4c5d-87bb-24261d466537', name: 'Bahan Baku & Restok' },
-        { id: 'b456eda6-9485-47bc-9dbf-fd121f60c955', name: 'Gaji & Upah Kasir' },
-        { id: '069eeac1-a1ab-4b48-9e02-f89352f2b046', name: 'Listrik & Utilitas' },
-        { id: '2fe00b40-e325-4896-8b1b-32ae9a1fc727', name: 'Sewa Tempat & Kebersihan' },
-      ]
-      setCategories(defaultCategories)
-      setExpenseCategory(prev => prev || defaultCategories[0].id)
+      // 3. Jika kategori tetap kosong, tampilkan pesan agar Admin menambahkan kategori
+      setCategories([])
+      setCategoriesError('Kategori pengeluaran belum tersedia. Minta Admin menambahkan kategori biaya terlebih dahulu.')
     } catch (err) {
-      console.warn('Gagal memuat kategori pengeluaran, menggunakan kategori standar:', err)
-      const defaultCategories = [
-        { id: 'b53d1826-e768-4c5d-87bb-24261d466537', name: 'Bahan Baku & Restok' },
-        { id: 'b456eda6-9485-47bc-9dbf-fd121f60c955', name: 'Gaji & Upah Kasir' },
-        { id: '069eeac1-a1ab-4b48-9e02-f89352f2b046', name: 'Listrik & Utilitas' },
-        { id: '2fe00b40-e325-4896-8b1b-32ae9a1fc727', name: 'Sewa Tempat & Kebersihan' },
-      ]
-      setCategories(defaultCategories)
-      setExpenseCategory(prev => prev || defaultCategories[0].id)
+      console.warn('Gagal memuat kategori pengeluaran:', err)
+      setCategories([])
+      setCategoriesError('Kategori pengeluaran belum dapat dimuat. Silakan coba lagi.')
     } finally {
       setLoadingCategories(false)
     }
@@ -729,7 +718,7 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
   }, [activeShift?.id, activeShift?.opened_at, userId, supabase])
 
   // Formula Resmi: Kas yang Diharapkan = Kas Awal + Penjualan Tunai - Pengeluaran Kas Laci
-  const estimasiKasSistem = Math.max(0, kasAwal + cashSales - shiftExpenses)
+  const estimasiKasSistem = kasAwal + cashSales - shiftExpenses
 
   const hasInvalidLeadingZeroAkhir = /^0\d+/.test(kasAkhir.trim())
   const isValidKasAkhir = kasAkhir.trim() !== '' && !hasInvalidLeadingZeroAkhir && /^\d+$/.test(kasAkhir.trim())
@@ -768,6 +757,7 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
   }
 
   const handleTutup = async () => {
+    if (loading) return
     if (!kasAkhir.trim()) {
       setError('Masukkan nominal kas akhir fisik hasil hitung laci.')
       return
@@ -808,16 +798,6 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
         p_note: combinedNote,
       })
       if (rpcErr) throw rpcErr
-
-      // Sinkronkan pembaruan expected_cash, difference, dan note
-      await supabase
-        .from('shifts')
-        .update({
-          expected_cash: estimasiKasSistem,
-          difference: selisih,
-          note: combinedNote,
-        })
-        .eq('id', validShiftId)
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('shift_changed', { detail: null }))
@@ -1265,7 +1245,7 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
                   <Clock size={13} color="var(--acc)" />
                   <span style={{ color: 'var(--mute)' }}>Waktu:</span>
                   <strong style={{ fontWeight: 600 }}>
-                    {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}, {new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+                    {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' })}, {new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB
                   </strong>
                 </div>
               </div>

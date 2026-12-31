@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { generateQrSvgDataUrl } from './qr-generator'
 
 export type MidtransPaymentStatus =
   | 'pending'
@@ -76,7 +77,9 @@ export function mapMidtransStatus(
     case 'settlement':
       return 'success'
     case 'capture':
-      return fraudStr === 'challenge' ? 'pending' : 'success'
+      if (fraudStr === 'challenge') return 'pending'
+      if (fraudStr === 'deny') return 'failed'
+      return 'success'
     case 'pending':
       return 'pending'
     case 'expire':
@@ -106,15 +109,60 @@ export async function fetchMidtransTransactionStatus(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
     }
   )
 
-  if (!response.ok) {
-    return { ok: false, status: response.status, data: null }
+  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
+  const statusCode = typeof data?.status_code === 'string' ? data.status_code : ''
+  const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  if (!response.ok || !data || isErrorCode) {
+    return { ok: false, status: response.status, data }
   }
 
-  const data: unknown = await response.json()
-  return { ok: true, status: response.status, data: data as Record<string, unknown> }
+  return { ok: true, status: response.status, data }
+}
+
+const MAX_QR_IMAGE_BYTES = 2 * 1024 * 1024
+
+export function isTrustedMidtransApiUrl(rawUrl: string, config: ReturnType<typeof getMidtransConfig>): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    const allowedOrigin = new URL(config.apiUrl).origin
+    return parsed.protocol === 'https:' && parsed.origin === allowedOrigin
+  } catch {
+    return false
+  }
+}
+
+export async function fetchMidtransQrImageBytes(
+  rawUrl: string,
+  config: ReturnType<typeof getMidtransConfig>
+): Promise<{ buffer: ArrayBuffer; contentType: string } | null> {
+  if (!isTrustedMidtransApiUrl(rawUrl, config)) return null
+
+  const qrRes = await fetch(rawUrl, {
+    headers: {
+      Authorization: midtransAuthorization(config.serverKey),
+      Accept: 'image/png, image/jpeg, image/webp',
+    },
+    redirect: 'manual',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!qrRes.ok) return null
+
+  const rawContentType = (qrRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(rawContentType)) {
+    return null
+  }
+
+  const buffer = await qrRes.arrayBuffer()
+  if (buffer.byteLength === 0 || buffer.byteLength > MAX_QR_IMAGE_BYTES) {
+    return null
+  }
+
+  return { buffer, contentType: rawContentType }
 }
 
 // --- Core API v2 Charge for method-specific payment details ---
@@ -125,6 +173,8 @@ export type CoreApiChargeResult = {
   orderId: string
   // QRIS specific
   qrCodeUrl?: string
+  qrString?: string
+  paymentUrl?: string
   // Bank Transfer / VA specific
   vaNumber?: string
   vaBank?: string
@@ -198,11 +248,14 @@ export async function createCoreApiCharge(
     },
     body: JSON.stringify(payload),
     cache: 'no-store',
+    signal: AbortSignal.timeout(12_000),
   })
 
-  const data = (await response.json()) as Record<string, unknown>
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
 
-  if (!response.ok || data.status_code === '500' || data.status_code === '400') {
+  const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
+  const isErrorStatusCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  if (!response.ok || isErrorStatusCode) {
     return {
       ok: false,
       paymentMethod,
@@ -222,14 +275,44 @@ export async function createCoreApiCharge(
     rawData: data,
   }
 
-  // Extract QRIS QR code URL from actions array
+  // Extract QRIS details: QR image (with Server Key), raw qr_string, and alternative payment url
   if (paymentMethod === 'qris') {
+    if (typeof data.qr_string === 'string') {
+      result.qrString = data.qr_string
+    }
+
     const actions = Array.isArray(data.actions) ? data.actions as Record<string, unknown>[] : []
     const generateQr = actions.find(
       (a) => a.name === 'generate-qr-code' && typeof a.url === 'string'
     )
-    if (generateQr) {
-      result.qrCodeUrl = generateQr.url as string
+    const deeplink = actions.find(
+      (a) => (a.name === 'deeplink-redirect' || a.name === 'qr-code-url') && typeof a.url === 'string'
+    )
+    if (deeplink && typeof deeplink.url === 'string') {
+      result.paymentUrl = deeplink.url
+    }
+
+    // Direct Midtrans QR-code endpoint requires HTTP Basic Auth with Server Key.
+    // Fetch on the server using Server Key and encode to base64 Data URL so the frontend browser can render without 401.
+    if (generateQr && typeof generateQr.url === 'string') {
+      try {
+        const fetched = await fetchMidtransQrImageBytes(generateQr.url, activeConfig)
+        if (fetched) {
+          const base64 = Buffer.from(fetched.buffer).toString('base64')
+          result.qrCodeUrl = `data:${fetched.contentType};base64,${base64}`
+        }
+      } catch (qrErr) {
+        console.error('Failed to fetch QRIS image directly from Midtrans:', qrErr)
+      }
+    }
+
+    // High-fidelity fallback: Generate QR Code SVG Data URL from raw EMVCo qr_string if direct image fetch failed
+    if (!result.qrCodeUrl && result.qrString) {
+      try {
+        result.qrCodeUrl = generateQrSvgDataUrl(result.qrString)
+      } catch (qrGenErr) {
+        console.error('Failed to generate fallback QR SVG:', qrGenErr)
+      }
     }
   }
 
@@ -245,9 +328,73 @@ export async function createCoreApiCharge(
       result.vaNumber = data.permata_va_number
       result.vaBank = 'permata'
     }
+    if (!result.vaNumber) {
+      return {
+        ok: false,
+        paymentMethod,
+        orderId,
+        errorMessage: typeof data.status_message === 'string'
+          ? data.status_message
+          : 'Nomor Virtual Account tidak tersedia dari Midtrans.',
+        rawData: data,
+      }
+    }
+  }
+
+  if (paymentMethod === 'qris' && !result.qrCodeUrl && !result.qrString) {
+    return {
+      ok: false,
+      paymentMethod,
+      orderId,
+      errorMessage: typeof data.status_message === 'string'
+        ? data.status_message
+        : 'Kode QRIS tidak tersedia dari Midtrans.',
+      rawData: data,
+    }
   }
 
   return result
+}
+
+export async function extractQrisDetailsFromMidtrans(
+  data: Record<string, unknown>,
+  serverKey: string,
+  config?: ReturnType<typeof getMidtransConfig>
+): Promise<{ qrCodeUrl?: string; qrString?: string; paymentUrl?: string }> {
+  const qrString = typeof data.qr_string === 'string' ? data.qr_string : undefined
+  const actions = Array.isArray(data.actions) ? data.actions as Record<string, unknown>[] : []
+  const generateQr = actions.find(
+    (a) => a.name === 'generate-qr-code' && typeof a.url === 'string'
+  )
+  const deeplink = actions.find(
+    (a) => (a.name === 'deeplink-redirect' || a.name === 'qr-code-url') && typeof a.url === 'string'
+  )
+  const paymentUrl = deeplink && typeof deeplink.url === 'string' ? deeplink.url : undefined
+
+  let qrCodeUrl: string | undefined
+
+  if (generateQr && typeof generateQr.url === 'string') {
+    try {
+      const activeConfig = config ?? { ...getMidtransConfig(), serverKey }
+      const fetched = await fetchMidtransQrImageBytes(generateQr.url, activeConfig)
+      if (fetched) {
+        const base64 = Buffer.from(fetched.buffer).toString('base64')
+        qrCodeUrl = `data:${fetched.contentType};base64,${base64}`
+      }
+    } catch (err) {
+      console.warn('Error fetching QR image from Midtrans endpoint:', err)
+    }
+  }
+
+  if (!qrCodeUrl && qrString) {
+    try {
+      qrCodeUrl = generateQrSvgDataUrl(qrString)
+    } catch (err) {
+      console.error('Error generating fallback QR SVG from qrString:', err)
+    }
+  }
+
+  return { qrCodeUrl, qrString, paymentUrl }
 }
 
 export async function cancelMidtransTransaction(
@@ -264,9 +411,13 @@ export async function cancelMidtransTransaction(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
     }
   )
-  return { ok: response.ok, status: response.status }
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
+  const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+  return { ok: response.ok && !isErrorCode, status: response.status, statusCode }
 }
 
 // --- Midtrans Payment Link API (v1) ---

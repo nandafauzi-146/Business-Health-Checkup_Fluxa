@@ -148,7 +148,7 @@ const currencyFields = new Set([
 ])
 
 function isSensitiveField(key: string) {
-  return /email|phone|password|token|secret|(^|_)key($|_)/i.test(key)
+  return /email|phone|password|token|secret|ip_address|(^|_)key($|_)|[a-z]Key($|[A-Z_])/i.test(key)
 }
 
 export function auditActionLabel(action: string) {
@@ -183,6 +183,14 @@ function formatValue(key: string, value: unknown): string | null {
     return new Intl.NumberFormat('id-ID').format(value)
   }
   if (typeof value === 'string') {
+    if (key === 'approval_status') {
+      const statuses: Record<string, string> = {
+        approved: 'Disetujui',
+        pending: 'Menunggu',
+        rejected: 'Ditolak',
+      }
+      return statuses[value.toLowerCase()] ?? value
+    }
     if (key === 'status' || key.endsWith('_status')) return paymentStatuses[value.toLowerCase()] ?? value
     if (key === 'payment_method' || key === 'payment_type') {
       const methods: Record<string, string> = {
@@ -204,14 +212,6 @@ function formatValue(key: string, value: unknown): string | null {
       return roles[value] ?? value
     }
     if (key === 'currency' && value.toUpperCase() === 'IDR') return 'Rupiah (IDR)'
-    if (key === 'approval_status') {
-      const statuses: Record<string, string> = {
-        approved: 'Disetujui',
-        pending: 'Menunggu',
-        rejected: 'Ditolak',
-      }
-      return statuses[value] ?? value
-    }
     if (key.endsWith('_at') && !Number.isNaN(Date.parse(value))) {
       return new Intl.DateTimeFormat('id-ID', {
         dateStyle: 'medium',
@@ -315,11 +315,14 @@ export function auditChanges(oldData: unknown, newData: unknown): AuditChange[] 
     const oldValue = beforeMap.get(key)
     const newValue = afterMap.get(key)
     if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return []
+    const beforeFormatted = formatValue(key.split('.').at(-1) ?? key, oldValue) ?? '—'
+    const afterFormatted = formatValue(key.split('.').at(-1) ?? key, newValue) ?? '—'
+    if (beforeFormatted === '—' && afterFormatted === '—') return []
     const label = key.split('.').map((part) => auditFieldLabel(part)).join(' · ')
     return [{
       field: label,
-      before: formatValue(key.split('.').at(-1) ?? key, oldValue) ?? '—',
-      after: formatValue(key.split('.').at(-1) ?? key, newValue) ?? '—',
+      before: beforeFormatted,
+      after: afterFormatted,
     }]
   })
 }
@@ -344,7 +347,7 @@ export function technicalAuditSnapshot(value: unknown) {
     ))
   }
   const sanitized = visit(value)
-  return sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+  return sanitized && typeof sanitized === 'object'
     ? JSON.stringify(sanitized, null, 2)
     : sanitized === null || sanitized === undefined ? '' : String(sanitized)
 }

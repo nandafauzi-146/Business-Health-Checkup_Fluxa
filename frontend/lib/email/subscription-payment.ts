@@ -1,9 +1,10 @@
 import 'server-only'
+import { getSiteUrl } from '@/lib/site-url'
 
 interface SubscriptionPaymentEmail {
   paymentId: string
   email: string
-  fullName: string
+  fullName: string | null | undefined
   planName: string
   amount: number
   orderId: string
@@ -11,8 +12,8 @@ interface SubscriptionPaymentEmail {
   subscriptionEndsAt: string | null
 }
 
-function escapeHtml(value: string) {
-  return value
+function escapeHtml(value: unknown) {
+  return String(value ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -20,12 +21,14 @@ function escapeHtml(value: string) {
     .replaceAll("'", '&#039;')
 }
 
-function formatDate(value: string) {
+function formatDate(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '—'
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'long',
     timeStyle: 'short',
     timeZone: 'Asia/Jakarta',
-  }).format(new Date(value))
+  }).format(parsed)
 }
 
 export async function sendSubscriptionPaymentEmail({
@@ -37,29 +40,32 @@ export async function sendSubscriptionPaymentEmail({
   orderId,
   paidAt,
   subscriptionEndsAt,
-}: SubscriptionPaymentEmail) {
+}: SubscriptionPaymentEmail): Promise<{ sent: boolean }> {
   const apiKey = process.env.RESEND_API_KEY
   const from = process.env.RESEND_FROM_EMAIL
   if (!apiKey || !from) {
     console.error('Subscription payment is confirmed, but email is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.')
-    return
+    return { sent: false }
   }
 
-  const loginUrl = `${(process.env.NEXT_PUBLIC_SITE_URL || 'https://business-health-checkup-fluxa.vercel.app').replace(/\/+$/, '')}/login`
-  const safeName = escapeHtml(fullName)
+  const rawSiteUrl = getSiteUrl().replace(/\/+$/, '')
+  const loginUrl = /^https?:\/\//i.test(rawSiteUrl) ? `${rawSiteUrl}/login` : 'https://business-health-checkup-fluxa.vercel.app/login'
+  const safeLoginUrl = escapeHtml(loginUrl)
+  const displayName = (fullName || 'Pelanggan Fluxa').trim() || 'Pelanggan Fluxa'
+  const safeName = escapeHtml(displayName)
   const safePlanName = escapeHtml(planName)
   const formattedAmount = `Rp ${new Intl.NumberFormat('id-ID').format(amount)}`
   const formattedPaidAt = formatDate(paidAt)
   const endDate = subscriptionEndsAt ? formatDate(subscriptionEndsAt) : null
   const text = [
-    `Halo ${fullName},`,
+    `Halo ${displayName},`,
     '',
     'Pembayaran langganan Fluxa Anda telah berhasil.',
     `Paket: ${planName}`,
     `Nominal: ${formattedAmount}`,
     `Nomor tagihan: ${orderId}`,
     `Waktu pembayaran: ${formattedPaidAt}`,
-    ...(endDate ? [`Langganan aktif sampai: ${endDate}`] : []),
+    ...(endDate && endDate !== '—' ? [`Langganan aktif sampai: ${endDate}`] : []),
     '',
     `Masuk ke akun Fluxa: ${loginUrl}`,
     '',
@@ -86,13 +92,13 @@ export async function sendSubscriptionPaymentEmail({
             <p style="font-size:15px;line-height:1.6">Halo ${safeName}, pembayaran langganan Fluxa Anda telah berhasil kami terima.</p>
             <div style="padding:16px;border-radius:10px;background:#f4f7fb;font-size:14px;line-height:1.9">
               <div>Paket: <strong>${safePlanName}</strong></div>
-              <div>Nominal: <strong>${formattedAmount}</strong></div>
+              <div>Nominal: <strong>${escapeHtml(formattedAmount)}</strong></div>
               <div>Nomor tagihan: <strong>${escapeHtml(orderId)}</strong></div>
-              <div>Waktu pembayaran: <strong>${formattedPaidAt}</strong></div>
-              ${endDate ? `<div>Langganan aktif sampai: <strong>${endDate}</strong></div>` : ''}
+              <div>Waktu pembayaran: <strong>${escapeHtml(formattedPaidAt)}</strong></div>
+              ${endDate && endDate !== '—' ? `<div>Langganan aktif sampai: <strong>${escapeHtml(endDate)}</strong></div>` : ''}
             </div>
             <p style="margin:28px 0">
-              <a href="${loginUrl}" style="display:inline-block;background:#315efb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;font-weight:700">Masuk ke Fluxa</a>
+              <a href="${safeLoginUrl}" style="display:inline-block;background:#315efb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;font-weight:700">Masuk ke Fluxa</a>
             </p>
             <p style="margin:24px 0 0;color:#667085;font-size:13px;line-height:1.6">Terima kasih telah berlangganan Fluxa.</p>
           </div>
@@ -106,4 +112,6 @@ export async function sendSubscriptionPaymentEmail({
     const errorText = await response.text()
     throw new Error(`Resend request failed (${response.status}): ${errorText.slice(0, 500)}`)
   }
+
+  return { sent: true }
 }

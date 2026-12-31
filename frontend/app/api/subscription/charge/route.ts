@@ -1,20 +1,21 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
+import { getSupabaseAdminClient } from '@backend/index'
 import {
+  cancelMidtransTransaction,
   createCoreApiCharge,
+  extractQrisDetailsFromMidtrans,
+  fetchMidtransTransactionStatus,
   getMidtransConfig,
+  mapMidtransStatus,
   SUPPORTED_BANKS,
   type SupportedBank,
 } from '@/lib/midtrans'
+import { applySubscriptionPayment } from '@/lib/subscription-payment-sync'
+import { generateQrSvgDataUrl } from '@/lib/qr-generator'
 
 function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !serviceKey) throw new Error('Konfigurasi Supabase server belum lengkap.')
-  return createSupabaseAdminClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+  return getSupabaseAdminClient()
 }
 
 async function requireOwner() {
@@ -65,12 +66,174 @@ async function requireOwner() {
 }
 
 /**
+ * GET /api/subscription/charge?orderId=FLX-...
+ * Retrieves active payment details (QRIS image, VA number, payment URL) for the owner
+ * without creating a new transaction.
+ */
+export async function GET(request: Request) {
+  try {
+    const auth = await requireOwner()
+    if (auth.response) return auth.response
+    if (!auth.user) return NextResponse.json({ error: 'Sesi Owner tidak valid.' }, { status: 401 })
+
+    const { searchParams } = new URL(request.url)
+    const orderIdParam = searchParams.get('orderId') || searchParams.get('order_id')
+
+    const admin = getServiceClient()
+    let query = admin.from('subscription_payments')
+      .select('id, order_id, plan_id, plan_name, amount, expires_at, created_at, status, snap_token, snap_url')
+      .eq('owner_id', auth.user.id)
+
+    if (orderIdParam) {
+      query = query.eq('order_id', orderIdParam)
+    } else {
+      query = query.eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1)
+    }
+
+    const { data: payment, error: paymentError } = await query.maybeSingle()
+    if (paymentError) throw paymentError
+    if (!payment) {
+      return NextResponse.json({ error: 'Pembayaran tidak ditemukan.' }, { status: 404 })
+    }
+
+    // 1. Direct path: if this payment record already has the QRIS or VA payload stored in snap_token:
+    if (payment.snap_token && payment.snap_token.startsWith('qris:')) {
+      const rawQr = payment.snap_token.slice(5)
+      const qrCodeUrl = generateQrSvgDataUrl(rawQr)
+      return NextResponse.json({
+        orderId: payment.order_id,
+        status: payment.status,
+        paymentMethod: 'qris',
+        qrCodeUrl,
+        qrString: rawQr,
+        paymentUrl: payment.snap_url,
+        snapToken: payment.snap_token,
+        snapUrl: payment.snap_url,
+        expiresAt: payment.expires_at,
+        amount: payment.amount,
+        planName: payment.plan_name,
+      })
+    }
+
+    if (payment.snap_token && payment.snap_token.startsWith('va:')) {
+      const [, vaBank, ...rest] = payment.snap_token.split(':')
+      const vaNumber = rest.join(':')
+      if (vaNumber) {
+        return NextResponse.json({
+          orderId: payment.order_id,
+          status: payment.status,
+          paymentMethod: 'bank_transfer',
+          vaNumber,
+          vaBank,
+          snapToken: payment.snap_token,
+          snapUrl: payment.snap_url,
+          expiresAt: payment.expires_at,
+          amount: payment.amount,
+          planName: payment.plan_name,
+        })
+      }
+    }
+
+    // 2. Query Midtrans if configured
+    let config: ReturnType<typeof getMidtransConfig> | null = null
+    try {
+      config = getMidtransConfig()
+    } catch {
+      config = null
+    }
+
+    if (config) {
+      try {
+        const midtransRes = await fetchMidtransTransactionStatus(payment.order_id, config)
+        if (midtransRes.ok && midtransRes.data) {
+          const data = midtransRes.data
+          const paymentType = typeof data.payment_type === 'string' ? data.payment_type : null
+
+          if (paymentType === 'qris' || data.actions || data.qr_string) {
+            const qris = await extractQrisDetailsFromMidtrans(data, config.serverKey)
+            if (qris.qrCodeUrl || qris.qrString) {
+              const qrCodeUrl = qris.qrCodeUrl || (qris.qrString ? generateQrSvgDataUrl(qris.qrString) : undefined)
+              return NextResponse.json({
+                orderId: payment.order_id,
+                status: payment.status,
+                midtransStatus: data.transaction_status,
+                paymentMethod: 'qris',
+                qrCodeUrl,
+                qrString: qris.qrString,
+                paymentUrl: qris.paymentUrl || payment.snap_url,
+                snapToken: payment.snap_token,
+                snapUrl: payment.snap_url,
+                expiresAt: payment.expires_at,
+                expiryTime: typeof data.expiry_time === 'string' ? data.expiry_time : undefined,
+                amount: payment.amount,
+                planName: payment.plan_name,
+              })
+            }
+          }
+
+          // Bank Transfer / VA
+          let vaNumber: string | undefined
+          let vaBank: string | undefined
+          const vaNumbers = Array.isArray(data.va_numbers) ? data.va_numbers as Record<string, unknown>[] : []
+          if (vaNumbers.length > 0) {
+            vaNumber = typeof vaNumbers[0].va_number === 'string' ? vaNumbers[0].va_number : undefined
+            vaBank = typeof vaNumbers[0].bank === 'string' ? vaNumbers[0].bank : undefined
+          }
+          if (!vaNumber && typeof data.permata_va_number === 'string') {
+            vaNumber = data.permata_va_number
+            vaBank = 'permata'
+          }
+
+          if (vaNumber) {
+            return NextResponse.json({
+              orderId: payment.order_id,
+              status: payment.status,
+              midtransStatus: data.transaction_status,
+              paymentMethod: 'bank_transfer',
+              vaNumber,
+              vaBank,
+              expiresAt: payment.expires_at,
+              expiryTime: typeof data.expiry_time === 'string' ? data.expiry_time : undefined,
+              amount: payment.amount,
+              planName: payment.plan_name,
+              snapToken: payment.snap_token,
+              snapUrl: payment.snap_url,
+            })
+          }
+        }
+      } catch {
+        // Continue to fallback
+      }
+    }
+
+    // 3. Fallback: Payment exists but no QRIS/VA method has been charged yet.
+    // Return paymentMethod: null so the user can select QRIS or Virtual Account!
+    return NextResponse.json({
+      orderId: payment.order_id,
+      status: payment.status,
+      paymentMethod: null,
+      qrCodeUrl: null,
+      qrString: null,
+      expiresAt: payment.expires_at,
+      amount: payment.amount,
+      planName: payment.plan_name,
+      snapToken: payment.snap_token,
+      snapUrl: payment.snap_url,
+      paymentUrl: payment.snap_url,
+    })
+  } catch (error) {
+    console.error('Error fetching charge details:', error)
+    return NextResponse.json({ error: 'Gagal mengambil detail pembayaran.' }, { status: 500 })
+  }
+}
+
+/**
  * POST /api/subscription/charge
  * Creates a Core API charge for a specific payment method (QRIS or bank_transfer).
  *
  * Body: { planId: string, paymentMethod: 'qris' | 'bank_transfer', bank?: string }
  *
- * Returns: { orderId, paymentMethod, qrCodeUrl?, vaNumber?, vaBank?, expiryTime?, expiresAt, snapToken?, snapUrl? }
+ * Returns: { orderId, paymentMethod, qrCodeUrl?, qrString?, paymentUrl?, vaNumber?, vaBank?, expiryTime?, expiresAt, snapToken?, snapUrl? }
  */
 export async function POST(request: Request) {
   try {
@@ -122,7 +285,10 @@ export async function POST(request: Request) {
 
     // Save phone to profile if it wasn't saved before
     if (customerPhone && !auth.user.profile.phone) {
-      void admin.from('profiles').update({ phone: customerPhone, updated_at: new Date().toISOString() }).eq('id', auth.user.id)
+      await admin
+        .from('profiles')
+        .update({ phone: customerPhone, updated_at: new Date().toISOString() })
+        .eq('id', auth.user.id)
     }
 
     // Fetch plan
@@ -137,21 +303,56 @@ export async function POST(request: Request) {
 
     const config = getMidtransConfig()
 
-    // Deduplication: check for recent pending payment for the same plan (within 30 seconds)
+    // Check active pending payment across ALL plans for this owner to prevent orphaned orders / double-charge
     const { data: recentPayment } = await admin.from('subscription_payments')
-      .select('id, order_id, snap_token, snap_url, expires_at, created_at, status')
+      .select('id, plan_id, amount, order_id, snap_token, snap_url, expires_at, created_at, status, gateway_transaction_id')
       .eq('owner_id', auth.user.id)
-      .eq('plan_id', plan.id)
       .eq('status', 'pending')
+      .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
 
-    // If there's a valid pending payment created in the last 30 seconds, don't create a new one
-    if (recentPayment && recentPayment.expires_at) {
-      const diffMs = Date.now() - new Date(recentPayment.created_at).getTime()
-      if (diffMs < 30000) {
-        // Try to create the Core API charge using the existing order ID
+    if (recentPayment) {
+      const samePlan = recentPayment.plan_id === plan.id
+
+      // 1. Reuse if recentPayment is for the same plan & exact same method (and bank)
+      if (samePlan && paymentMethod === 'qris' && recentPayment.snap_token?.startsWith('qris:')) {
+        const rawQr = recentPayment.snap_token.slice(5)
+        const qrCodeUrl = generateQrSvgDataUrl(rawQr)
+        return NextResponse.json({
+          orderId: recentPayment.order_id,
+          paymentMethod: 'qris',
+          qrCodeUrl,
+          qrString: rawQr,
+          paymentUrl: recentPayment.snap_url,
+          expiresAt: recentPayment.expires_at,
+          snapToken: recentPayment.snap_token,
+          snapUrl: recentPayment.snap_url,
+          reused: true,
+        })
+      }
+
+      if (samePlan && paymentMethod === 'bank_transfer' && recentPayment.snap_token?.startsWith(`va:${bank}:`)) {
+        const vaNumber = recentPayment.snap_token.slice(`va:${bank}:`.length)
+        if (vaNumber) {
+          return NextResponse.json({
+            orderId: recentPayment.order_id,
+            paymentMethod: 'bank_transfer',
+            vaNumber,
+            vaBank: bank,
+            expiresAt: recentPayment.expires_at,
+            snapToken: recentPayment.snap_token,
+            snapUrl: recentPayment.snap_url,
+            reused: true,
+          })
+        }
+      }
+
+      const alreadyCharged = Boolean(recentPayment.snap_token || recentPayment.gateway_transaction_id)
+
+      // 2. If same plan and not yet charged, attempt charging recentPayment.order_id directly
+      if (samePlan && !alreadyCharged) {
         const chargeResult = await createCoreApiCharge(
           recentPayment.order_id,
           plan.price,
@@ -165,22 +366,78 @@ export async function POST(request: Request) {
         )
 
         if (chargeResult.ok) {
+          const qrCodeUrl = chargeResult.qrCodeUrl || (chargeResult.qrString ? generateQrSvgDataUrl(chargeResult.qrString) : undefined)
+          const storedToken =
+            paymentMethod === 'qris' && chargeResult.qrString
+              ? `qris:${chargeResult.qrString}`
+              : paymentMethod === 'bank_transfer' && chargeResult.vaNumber
+                ? `va:${chargeResult.vaBank || bank}:${chargeResult.vaNumber}`
+                : recentPayment.snap_token
+
+          await admin.from('subscription_payments').update({
+            gateway_transaction_id: (chargeResult.rawData?.transaction_id as string) || null,
+            snap_token: storedToken,
+            snap_url: chargeResult.paymentUrl || recentPayment.snap_url,
+            updated_at: new Date().toISOString(),
+          }).eq('id', recentPayment.id)
+
           return NextResponse.json({
             orderId: recentPayment.order_id,
             paymentMethod: chargeResult.paymentMethod,
-            qrCodeUrl: chargeResult.qrCodeUrl,
+            qrCodeUrl,
+            qrString: chargeResult.qrString,
+            paymentUrl: chargeResult.paymentUrl || recentPayment.snap_url,
             vaNumber: chargeResult.vaNumber,
             vaBank: chargeResult.vaBank,
             expiryTime: chargeResult.expiryTime,
             expiresAt: recentPayment.expires_at,
-            snapToken: recentPayment.snap_token,
-            snapUrl: recentPayment.snap_url,
+            snapToken: storedToken,
+            snapUrl: chargeResult.paymentUrl || recentPayment.snap_url,
             reused: true,
           })
         }
-        // If Core API charge failed (e.g. order_id already used for different payment type),
-        // fall through and create a new order
       }
+
+      // 3. Before cancelling the previous pending order, verify on Midtrans that it hasn't just settled (prevents double-charge!)
+      const mtStatusRes = await fetchMidtransTransactionStatus(recentPayment.order_id, config).catch(() => null)
+      const isMidtransNotFound =
+        mtStatusRes !== null &&
+        (mtStatusRes.status === 404 || String(mtStatusRes.data?.status_code ?? '') === '404')
+      if (alreadyCharged && (!mtStatusRes || (!mtStatusRes.ok && !isMidtransNotFound))) {
+        console.error('Midtrans status check failed before replacing charged pending order:', {
+          orderId: recentPayment.order_id,
+          status: mtStatusRes?.status ?? 'network_error',
+        })
+        return NextResponse.json(
+          { error: 'Status tagihan sebelumnya di Midtrans belum dapat diverifikasi. Silakan coba lagi sebentar.' },
+          { status: 502 },
+        )
+      }
+      if (mtStatusRes?.ok && mtStatusRes.data) {
+        const mapped = mapMidtransStatus(mtStatusRes.data.transaction_status, mtStatusRes.data.fraud_status)
+        const verifiedGross = typeof mtStatusRes.data.gross_amount === 'string'
+          ? Math.round(Number.parseFloat(mtStatusRes.data.gross_amount))
+          : Number(mtStatusRes.data.gross_amount)
+        if (mapped === 'success' && Number.isFinite(verifiedGross) && verifiedGross === recentPayment.amount) {
+          await applySubscriptionPayment(admin, {
+            orderId: recentPayment.order_id,
+            status: 'success',
+            transactionId: typeof mtStatusRes.data.transaction_id === 'string' ? mtStatusRes.data.transaction_id : null,
+            paidAt: typeof mtStatusRes.data.transaction_time === 'string' ? mtStatusRes.data.transaction_time : null,
+          })
+          return NextResponse.json({
+            error: 'Pembayaran tagihan sebelumnya sudah berhasil diterima! Halaman akan diperbarui otomatis.',
+            alreadyPaid: true,
+            orderId: recentPayment.order_id,
+          }, { status: 409 })
+        }
+      }
+
+      await cancelMidtransTransaction(recentPayment.order_id, config).catch(() => {})
+      await admin.from('subscription_payments')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', recentPayment.id)
+        .eq('status', 'pending')
     }
 
     // Create a fresh order
@@ -226,6 +483,23 @@ export async function POST(request: Request) {
       }, { status: 502 })
     }
 
+    const qrCodeUrl = chargeResult.qrCodeUrl || (chargeResult.qrString ? generateQrSvgDataUrl(chargeResult.qrString) : undefined)
+
+    // Store QRIS or VA payload in snap_token so reloads & method switches stay consistent
+    const storedToken =
+      paymentMethod === 'qris' && chargeResult.qrString
+        ? `qris:${chargeResult.qrString}`
+        : paymentMethod === 'bank_transfer' && chargeResult.vaNumber
+          ? `va:${chargeResult.vaBank || bank}:${chargeResult.vaNumber}`
+          : undefined
+
+    await admin.from('subscription_payments').update({
+      gateway_transaction_id: (chargeResult.rawData?.transaction_id as string) || null,
+      ...(storedToken ? { snap_token: storedToken } : {}),
+      ...(chargeResult.paymentUrl ? { snap_url: chargeResult.paymentUrl } : {}),
+      updated_at: new Date().toISOString(),
+    }).eq('id', payment.id)
+
     // Audit log
     try {
       await admin.from('audit_logs').insert({
@@ -249,11 +523,15 @@ export async function POST(request: Request) {
     return NextResponse.json({
       orderId,
       paymentMethod: chargeResult.paymentMethod,
-      qrCodeUrl: chargeResult.qrCodeUrl,
+      qrCodeUrl,
+      qrString: chargeResult.qrString,
+      paymentUrl: chargeResult.paymentUrl,
       vaNumber: chargeResult.vaNumber,
       vaBank: chargeResult.vaBank,
       expiryTime: chargeResult.expiryTime,
       expiresAt,
+      snapToken: storedToken,
+      snapUrl: chargeResult.paymentUrl,
     }, { status: 201 })
   } catch (error) {
     console.error('Unable to create Core API charge.', error)
@@ -263,3 +541,4 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
+

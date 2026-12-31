@@ -6,17 +6,17 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "next dev frontend",
-    "build": "next build frontend",
-    "start": "next start frontend",
+    "dev": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "start": "npm run start --prefix frontend",
     "lint": "npm run --prefix frontend lint",
+    "test": "node --test tests/*.test.mts",
     "seed:accounts": "node backend/scripts/seed-demo-accounts.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
     "lucide-react": "^1.52.0",
-    "midtrans-client": "^1.4.3",
     "next": "16.4.5",
     "react": "19.2.8",
     "react-dom": "19.2.8",

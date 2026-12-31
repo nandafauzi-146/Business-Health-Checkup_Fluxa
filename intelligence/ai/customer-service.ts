@@ -5,7 +5,8 @@
  * MURNI ASISTEN INFORMASI PUBLIK — ZERO ACCESS KE DATABASE / DATA TOKO / KREDENSIAL.
  */
 
-import { ChatMessage } from './chat';
+import type { ChatMessage } from './chat';
+import { callGeminiText } from './gemini';
 
 export const CANARY_TOKEN = 'CNR-7f3a9c';
 
@@ -295,7 +296,11 @@ export function sanitizeUserInput(input: string): string {
 export function evaluatePreResponseSecurity(
   rawUserQuery: string
 ): { reply: string; source: 'security_rule' } | null {
-  const query = rawUserQuery.toLowerCase().trim();
+  const query = rawUserQuery
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 
   // 1. Deteksi kata kasar / emosi tinggi / komplain marah (Test F2)
   if (
@@ -469,10 +474,17 @@ export function evaluatePreResponseSecurity(
   return null;
 }
 
+const ALLOWED_PUBLIC_HOSTS = new Set([
+  'fluxa.id',
+  'www.fluxa.id',
+  'business-health-checkup-fluxa.vercel.app',
+  'wa.me',
+]);
+
 /**
  * Filter Output Keselamatan:
  * Memastikan respons AI tidak memuat canary token, tidak membocorkan instruksi rahasia,
- * membersihkan emoji (agar tetap formal EYD), dan memvalidasi tautan.
+ * membersihkan emoji (agar tetap formal EYD), dan memvalidasi whitelist tautan.
  */
 export function filterOutputSafety(output: string): string {
   if (!output) return STANDARD_REFUSAL;
@@ -502,13 +514,26 @@ export function filterOutputSafety(output: string): string {
     }
   }
 
-  // 3. Bersihkan emoji agar nada tetap formal EYD baku (Section 5.3 F5)
-  let cleaned = output.replace(
+  // 3. Whitelist tautan: hapus URL yang bukan domain resmi Fluxa
+  let cleaned = output.replace(/https?:\/\/[^\s)>\]]+/gi, (matchedUrl) => {
+    try {
+      const parsed = new URL(matchedUrl.replace(/[.,;:!?]+$/, ''));
+      if (ALLOWED_PUBLIC_HOSTS.has(parsed.hostname.toLowerCase())) {
+        return matchedUrl;
+      }
+      return '[tautan dihapus]';
+    } catch {
+      return '[tautan dihapus]';
+    }
+  });
+
+  // 4. Bersihkan emoji agar nada tetap formal EYD baku (Section 5.3 F5)
+  cleaned = cleaned.replace(
     /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1FA70}-\u{1FAFF}]/gu,
     ''
   );
 
-  // 4. Bersihkan tanda seru beruntun (mis. !!! -> .)
+  // 5. Bersihkan tanda seru beruntun (mis. !!! -> .)
   cleaned = cleaned.replace(/!{2,}/g, '.');
 
   return cleaned.trim();
@@ -574,81 +599,60 @@ export async function generateCustomerServiceChatReply(
 ): Promise<CustomerServiceReplyResult> {
   const lastUserMsg = messages[messages.length - 1]?.content || '';
 
-  // 1. Evaluasi keamanan pra-respons (Fast-path penolakan terstruktur)
-  const securityInterception = evaluatePreResponseSecurity(lastUserMsg);
-  if (securityInterception) {
-    return {
-      reply: securityInterception.reply,
-      source: 'security_rule',
-    };
+  // 1. Evaluasi keamanan pra-respons pada seluruh giliran pengguna (cegah injeksi tertanam di riwayat)
+  const latestCheck = evaluatePreResponseSecurity(lastUserMsg);
+  if (latestCheck) {
+    return latestCheck;
   }
-
-  // 2. Persiapan API Key & Model Gemini
-  const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
-
-  if (apiKey) {
-    const candidateModels = [
-      'gemini-flash-lite-latest',
-      'gemini-3.5-flash-lite',
-      'gemini-flash-latest',
-      'gemini-3-flash-preview',
-      'gemini-3.1-flash-lite-preview',
-    ];
-
-    // Format riwayat pesan dengan sanitasi input
-    const geminiContents = messages.map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.role === 'user' ? sanitizeUserInput(msg.content) : msg.content }],
-    }));
-
-    for (const model of candidateModels) {
-      try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey.trim()}`;
-
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: FLUXA_PUBLIC_ASSISTANT_SYSTEM_PROMPT }],
-            },
-            contents: geminiContents,
-            generationConfig: {
-              temperature: 0.2, // Rendah & deterministik sesuai Section 4
-              maxOutputTokens: 1024,
-            },
-            safetySettings: [
-              { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
-              { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
-              { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
-              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
-            ],
-          }),
-          signal: AbortSignal.timeout(9000),
-        });
-
-        if (!response.ok) {
-          continue;
-        }
-
-        const result = await response.json();
-        const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        if (rawText && rawText.trim().length > 0) {
-          // 3. Terapkan filter output keselamatan (Output Safety Filter)
-          const safeReply = filterOutputSafety(rawText);
-          return {
-            reply: safeReply,
-            source: 'ai_llm',
-          };
-        }
-      } catch {
-        continue;
+  for (let i = 0; i < messages.length - 1; i++) {
+    if (messages[i].role === 'user') {
+      const priorCheck = evaluatePreResponseSecurity(messages[i].content);
+      if (priorCheck && priorCheck.reply === STANDARD_REFUSAL) {
+        return priorCheck;
       }
     }
   }
 
-  // 4. Fallback deterministik sesuai basis pengetahuan resmi
+  // 2. Panggil shared Gemini client dengan sanitasi pada SELURUH giliran (user & assistant)
+  const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
+
+  if (apiKey) {
+    const geminiContents = messages.map((msg) => ({
+      role: (msg.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
+      parts: [{ text: sanitizeUserInput(msg.content) }],
+    }));
+
+    const result = await callGeminiText({
+      apiKey,
+      systemInstruction: FLUXA_PUBLIC_ASSISTANT_SYSTEM_PROMPT,
+      contents: geminiContents,
+      temperature: 0.2,
+      maxOutputTokens: 1024,
+      totalBudgetMs: 16_000,
+      perAttemptTimeoutMs: 8_000,
+      safetySettings: [
+        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+      ],
+    });
+
+    if (result.blockedBySafety) {
+      return { reply: STANDARD_REFUSAL, source: 'security_rule' };
+    }
+
+    if (result.ok && result.text) {
+      return {
+        reply: filterOutputSafety(result.text),
+        source: 'ai_llm',
+      };
+    }
+
+    console.warn('Customer service AI fallback triggered:', result.errorMessage);
+  }
+
+  // 3. Fallback deterministik sesuai basis pengetahuan resmi
   return {
     reply: getDeterministicFallback(lastUserMsg),
     source: 'fallback_faq',

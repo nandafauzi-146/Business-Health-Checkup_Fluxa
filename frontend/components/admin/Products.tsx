@@ -424,21 +424,22 @@ export default function ProductsClient({
     e.preventDefault()
     if (!quickStockProduct) return
     const qty = Number(quickStockQty)
-    if (isNaN(qty) || qty <= 0) {
-      showToast('Jumlah perubahan stok harus lebih besar dari 0.', 'bad')
+    if (isNaN(qty) || (quickStockType === 'adjustment' ? qty < 0 : qty <= 0)) {
+      showToast(
+        quickStockType === 'adjustment'
+          ? 'Jumlah stok fisik tidak boleh negatif.'
+          : 'Jumlah perubahan stok harus lebih besar dari 0.',
+        'bad'
+      )
       return
     }
 
     setQuickStockSaving(true)
     try {
-      let delta = qty
-      if (quickStockType === 'out') delta = -qty
-      else if (quickStockType === 'adjustment') delta = qty - quickStockProduct.stock
-
       const { data: newStock, error } = await supabase.rpc('adjust_stock', {
         p_product_id: quickStockProduct.id,
         p_type: quickStockType === 'adjustment' ? 'adjustment' : quickStockType,
-        p_quantity: quickStockType === 'adjustment' ? delta : qty,
+        p_quantity: qty,
         p_note: quickStockNote.trim() || (quickStockType === 'in' ? 'Restock produk jadi masuk' : quickStockType === 'out' ? 'Produk keluar / rusak' : 'Koreksi stok opname siap jual')
       })
 
@@ -631,15 +632,18 @@ export default function ProductsClient({
       let savedProductId = ''
 
       if (editingProduct) {
+        const { stock: omittedStock, ...updatePayload } = payload
+        void omittedStock
+
         let result = await supabase
           .from('products')
-          .update(payload)
+          .update(updatePayload)
           .eq('id', editingProduct.id)
           .select('*')
           .single()
 
         if (isMissingImageUrlColumn(result.error)) {
-          const { image_url: omittedImageUrl, ...payloadWithoutImage } = payload
+          const { image_url: omittedImageUrl, ...payloadWithoutImage } = updatePayload
           void omittedImageUrl
           result = await supabase
             .from('products')
@@ -653,24 +657,27 @@ export default function ProductsClient({
         if (result.error) throw result.error
         savedProductId = result.data.id
 
-        // Catat riwayat pergerakan stok jika terjadi perubahan stok saat edit
+        // Perbarui stok melalui RPC adjust_stock agar mutasi stok & audit log tercatat akurat
+        let latestStock = result.data.stock
         if (stock !== editingProduct.stock) {
-          const delta = stock - editingProduct.stock
-          try {
-            await supabase.rpc('adjust_stock', {
-              p_product_id: editingProduct.id,
-              p_type: 'adjustment',
-              p_quantity: delta,
-              p_note: 'Penyesuaian stok produk siap jual di Kelola Produk'
-            })
-          } catch (stkErr) {
-            console.warn('Could not record stock movement on product edit:', stkErr)
+          const { data: adjustedStock, error: stkErr } = await supabase.rpc('adjust_stock', {
+            p_product_id: editingProduct.id,
+            p_type: 'adjustment',
+            p_quantity: stock,
+            p_note: 'Penyesuaian stok produk siap jual di Kelola Produk'
+          })
+          if (stkErr) throw stkErr
+          if (adjustedStock !== null && adjustedStock !== undefined) {
+            latestStock = Number(adjustedStock)
+          } else {
+            latestStock = stock
           }
         }
 
         const categoryName = categories.find(category => category.id === result.data.category_id)?.name
         const updatedProduct: Product = {
           ...result.data,
+          stock: latestStock,
           categories: categoryName ? { name: categoryName } : null,
         }
 
@@ -789,10 +796,14 @@ export default function ProductsClient({
 
       setProducts(prev => prev.filter(item => item.id !== p.id))
       setIngredients(prev => prev.filter(item => item.product_id !== p.id))
+      notifyProductsUpdated()
       showToast(`Produk "${p.name}" berhasil dihapus.`, 'ok')
-    } catch (err: any) {
-      setProducts(prev => prev.filter(item => item.id !== p.id))
-      showToast(`Produk "${p.name}" berhasil dihapus.`, 'ok')
+    } catch (err: unknown) {
+      console.error('Error deleting product:', err)
+      showToast(
+        getUserFacingError(err, `Produk "${p.name}" belum dapat dihapus. Kemungkinan sudah digunakan pada riwayat transaksi.`),
+        'bad'
+      )
     } finally {
       setIsDeleting(false)
       setDeleteConfirm({ isOpen: false, product: null })

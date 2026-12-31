@@ -14,7 +14,7 @@ async function getApprovedProfile(supabase: Awaited<ReturnType<typeof createClie
     .single()
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -25,11 +25,18 @@ export async function GET() {
       return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
     }
 
+    const { searchParams } = new URL(request.url)
+    const statusParam = searchParams.get('status')
+
     let query = supabase
       .from('refund_requests')
       .select('id, sale_id, status, reason, reject_note, created_at, reviewed_at, requested_by, reviewed_by')
       .order('created_at', { ascending: false })
+      .limit(100)
 
+    if (statusParam && ['pending', 'approved', 'rejected'].includes(statusParam)) {
+      query = query.eq('status', statusParam)
+    }
     if (profile.role === 'kasir') query = query.eq('requested_by', user.id)
 
     const { data, error } = await query
@@ -77,7 +84,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Hanya Kasir yang disetujui dapat mengajukan refund.' }, { status: 403 })
     }
 
-    const body: unknown = await request.json()
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Data pengajuan refund tidak valid.' }, { status: 400 })
     }
@@ -98,7 +110,7 @@ export async function POST(request: Request) {
       if (code === 'PGRST202' || code === '42883') {
         const { data: sale, error: saleError } = await supabase
           .from('sales')
-          .select('id, cashier_id, status')
+          .select('id, cashier_id, status, business_id')
           .eq('id', sale_id)
           .maybeSingle()
         if (saleError) {
@@ -118,6 +130,13 @@ export async function POST(request: Request) {
           return NextResponse.json(
             { error: 'Refund hanya dapat diajukan untuk transaksi yang telah selesai.' },
             { status: 409 },
+          )
+        }
+        if (!sale.business_id) {
+          console.error('Sale has no business_id; refusing to create an unscoped refund request:', sale_id)
+          return NextResponse.json(
+            { error: 'Bisnis transaksi belum dapat divalidasi untuk pengajuan refund.' },
+            { status: 503 },
           )
         }
 
@@ -145,6 +164,7 @@ export async function POST(request: Request) {
           .from('refund_requests')
           .insert({
             sale_id,
+            business_id: sale.business_id,
             requested_by: user.id,
             reason: reason.trim(),
             status: 'pending',
@@ -233,7 +253,12 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Hanya Admin atau Owner yang disetujui dapat memproses refund.' }, { status: 403 })
     }
 
-    const body: unknown = await request.json()
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Data keputusan refund tidak valid.' }, { status: 400 })
     }
@@ -263,7 +288,10 @@ export async function PATCH(request: Request) {
             { status: 409 },
           )
         }
-        if (approvalError.message.toLowerCase().includes('akses tidak diizinkan')) {
+        if (
+          approvalError.message.toLowerCase().includes('akses tidak diizinkan') ||
+          approvalError.message.toLowerCase().includes('akses ditolak')
+        ) {
           return NextResponse.json(
             { error: 'Akun Anda belum memiliki akses untuk menyetujui refund.' },
             { status: 403 },
@@ -288,10 +316,24 @@ export async function PATCH(request: Request) {
       .update(updates)
       .eq('id', request_id)
       .eq('status', 'pending')
-      .select('id')
+      .select('id, sale_id, business_id')
       .maybeSingle()
     if (updateError) throw updateError
     if (!updated) return NextResponse.json({ error: 'Pengajuan telah diproses oleh pengguna lain.' }, { status: 409 })
+
+    try {
+      await supabase.from('audit_logs').insert({
+        user_id: user.id,
+        business_id: updated.business_id,
+        action: 'REJECT_REFUND_REQUEST',
+        table_name: 'refund_requests',
+        record_id: updated.id,
+        old_data: { status: 'pending' },
+        new_data: { status: 'rejected', sale_id: updated.sale_id, reject_note: updates.reject_note },
+      })
+    } catch {
+      // Non-fatal audit insert
+    }
 
     return NextResponse.json({
       success: true,

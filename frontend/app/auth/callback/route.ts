@@ -3,10 +3,6 @@ import { createClient } from '@/lib/supabase/server'
 import { getSupabaseAdminClient } from '@backend/index'
 import { getRequestOrigin } from '@/lib/site-url'
 
-function getAdminClient() {
-  return getSupabaseAdminClient()
-}
-
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url)
   const code = requestUrl.searchParams.get('code')
@@ -34,21 +30,22 @@ export async function GET(request: Request) {
 
       const user = data.user
       if (user) {
-        const adminClient = getAdminClient()
+        const adminClient = getSupabaseAdminClient()
 
-        // Periksa apakah profil pengguna sudah ada
         const { data: existingProfile, error: profileQueryError } = await adminClient
           .from('profiles')
-          .select('id, full_name, role, approval_status, email')
+          .select('id, full_name, role, approval_status, registration_path, email')
           .eq('id', user.id)
           .maybeSingle()
 
         if (profileQueryError) {
           console.error('Error fetching profile in OAuth callback:', profileQueryError)
+          return NextResponse.redirect(
+            `${origin}/login?error=${encodeURIComponent('Gagal memuat profil akun Anda. Silakan coba masuk kembali.')}`
+          )
         }
 
         if (!existingProfile) {
-          // Pendaftar baru dari Google OAuth di halaman registrasi
           const fullName =
             (user.user_metadata?.full_name as string | undefined) ||
             (user.user_metadata?.name as string | undefined) ||
@@ -72,27 +69,38 @@ export async function GET(request: Request) {
 
           if (insertError) {
             console.error('Error creating profile for Google OAuth user:', insertError)
+            await supabase.auth.signOut().catch(() => {})
+            return NextResponse.redirect(
+              `${origin}/register?error=${encodeURIComponent('Gagal membuat profil akun. Silakan coba lagi.')}`
+            )
           }
 
-          // Arahkan ke layar pilihan akses (Trial vs Bayar Langganan)
           return NextResponse.redirect(
             `${origin}/register?step=choice&name=${encodeURIComponent(fullName)}&email=${encodeURIComponent(userEmail)}&fromGoogle=1${phone ? `&phone=${encodeURIComponent(phone)}` : ''}`
           )
         }
 
-        // Pengguna sudah memiliki profil
         if (existingProfile.approval_status === 'pending') {
+          if (existingProfile.registration_path === 'subscribe') {
+            return NextResponse.redirect(`${origin}/owner/langganan?onboard=1`)
+          }
+          await supabase.auth.signOut().catch(() => {})
           return NextResponse.redirect(
             `${origin}/register?step=trial_submitted&name=${encodeURIComponent(existingProfile.full_name || '')}&email=${encodeURIComponent(existingProfile.email || user.email || '')}`
           )
         }
 
         if (existingProfile.approval_status === 'rejected') {
-          await supabase.auth.signOut()
+          await supabase.auth.signOut().catch(() => {})
           return NextResponse.redirect(`${origin}/login?status=rejected`)
         }
 
-        // Akun sudah disetujui: arahkan ke portal sesuai role
+        // Fail-closed: only explicitly approved accounts may enter operational portals
+        if (existingProfile.approval_status !== 'approved') {
+          await supabase.auth.signOut().catch(() => {})
+          return NextResponse.redirect(`${origin}/login?status=pending`)
+        }
+
         const roleDestinations: Record<string, string> = {
           owner: '/owner',
           admin: '/admin',

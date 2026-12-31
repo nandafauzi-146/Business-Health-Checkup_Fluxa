@@ -44,7 +44,8 @@ export interface FinancialHealthInput {
   receivables: number;          // Total piutang / kasbon belum lunas (Rp)
   payables: number;             // Total utang usaha / tagihan jatuh tempo (Rp)
   monthly_burn_rate?: number;   // Rata-rata pengeluaran kas bulanan (opsional)
-  receivable_details?: ReceivableDetail[]; // Rincian kasbon konkret per pelanggan & tanggal
+  receivable_details?: ReceivableDetail[]; // Rincian piutang usaha / pelanggan per tanggal
+  payable_details?: ReceivableDetail[];    // Rincian utang usaha (supplier/vendor/sewa) per tanggal
   expense_details?: ExpenseDetail[];       // Rincian beban operasional riil per tanggal
   product_details?: ProductStockDetail[];  // Rincian stok produk per SKU
 }

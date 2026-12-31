@@ -3,27 +3,22 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import {
   ArrowRight,
   BarChart3,
   Bot,
-  Calendar,
   Check,
   ChevronDown,
   ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
-  Clock3,
   Database,
   Headset,
   Package,
-  Receipt,
   ShieldCheck,
-  ShoppingBag,
   ShoppingCart,
   Sparkles,
-  Store,
   Sun,
   TrendingUp,
   Users,
@@ -34,12 +29,12 @@ import {
   Activity,
   Layers,
   X,
-  type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from '@/components/layout/ThemeProvider'
 import type { LandingCMSContent } from '@/lib/cms'
 import defaultContent from '@/content/landing-default.json'
 import CustomerServiceWidget from './CustomerServiceWidget'
+import DashboardPreview from './DashboardPreview'
 import TermsModal from '@/components/legal/TermsModal'
 import styles from './landingpage.module.css'
 
@@ -101,9 +96,167 @@ const defaultPackages = [
   },
 ]
 
+const BENTO_SPAN_MAP: Record<number, string> = {
+  0: styles.bentoSpan7,
+  1: styles.bentoSpan5,
+  2: styles.bentoSpan5,
+  3: styles.bentoSpan7,
+  4: styles.bentoSpan6,
+  5: styles.bentoSpan6,
+}
+
+function BentoDecor({ index }: { index: number }) {
+  if (index === 0) {
+    return (
+      <div className={styles.bentoStockGrid} aria-hidden="true">
+        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
+          <div className={styles.bentoInsetRow}>
+            <span>Transaksi hari ini</span>
+            <strong>248</strong>
+          </div>
+          <div className={styles.bentoInsetRow}>
+            <span>Shift kasir</span>
+            <strong className={styles.statusOk}>Aktif</strong>
+          </div>
+        </div>
+        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
+          <div className={styles.bentoInsetRow}>
+            <span>Struk pelanggan</span>
+            <strong>Otomatis</strong>
+          </div>
+          <div className={styles.bentoInsetRow}>
+            <span>Pembayaran</span>
+            <strong>Tunai &amp; QRIS</strong>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (index === 1) {
+    return (
+      <div className={styles.bentoReportInset} aria-hidden="true">
+        <div className={styles.bentoReportTop}>
+          <span>Omzet periode</span>
+          <span className={styles.statusOk}>+12,4%</span>
+        </div>
+        <div className={styles.bentoReportValue}>Rp 12,8 jt</div>
+        <svg className={styles.bentoSparkline} viewBox="0 0 180 34" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="bento-spark-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 2 28 C 28 24, 46 21, 68 22 C 92 23, 110 14, 134 12 C 154 10, 166 5, 178 4 L 178 34 L 2 34 Z"
+            fill="url(#bento-spark-fill)"
+          />
+          <path
+            d="M 2 28 C 28 24, 46 21, 68 22 C 92 23, 110 14, 134 12 C 154 10, 166 5, 178 4"
+            fill="none"
+            stroke="#3b82f6"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+    )
+  }
+
+  if (index === 2) {
+    return (
+      <div className={styles.bentoInsetScore} aria-hidden="true">
+        <div className={styles.bentoInsetScoreTop}>
+          <span>Skor Kesehatan Usaha</span>
+          <strong>82 <small>/ 100</small></strong>
+        </div>
+        <div className={styles.bentoScoreTrack}>
+          <span className={styles.bentoScoreFill} />
+        </div>
+      </div>
+    )
+  }
+
+  if (index === 3) {
+    return (
+      <div className={styles.bentoStockGrid} aria-hidden="true">
+        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
+          <div className={styles.bentoInsetRow}>
+            <span>Persediaan utama</span>
+            <strong className={styles.statusOk}>Aman</strong>
+          </div>
+          <div className={styles.bentoInsetRow}>
+            <span>Mutasi stok</span>
+            <strong>Tercatat</strong>
+          </div>
+        </div>
+        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
+          <div className={styles.bentoInsetRow}>
+            <span>Pengingat menipis</span>
+            <strong className={styles.statusWarn}>Aktif</strong>
+          </div>
+          <div className={styles.bentoInsetRow}>
+            <span>Batas minimum</span>
+            <strong>Terpantau</strong>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (index === 4) {
+    return (
+      <div className={styles.bentoInsetList} aria-hidden="true">
+        <div className={styles.bentoInsetRow}>
+          <span>Arus kas harian</span>
+          <strong>Tercatat</strong>
+        </div>
+        <div className={styles.bentoInsetRow}>
+          <span>Kasbon &amp; piutang</span>
+          <strong className={styles.statusOk}>Terpantau</strong>
+        </div>
+      </div>
+    )
+  }
+
+  if (index === 5) {
+    return (
+      <div className={styles.bentoRoleGrid} aria-hidden="true">
+        <div className={styles.bentoRoleCell}>
+          <strong><i className={styles.roleDotOwner} />Owner</strong>
+          <span>Akses penuh</span>
+        </div>
+        <div className={styles.bentoRoleCell}>
+          <strong><i className={styles.roleDotAdmin} />Admin</strong>
+          <span>Operasional</span>
+        </div>
+        <div className={styles.bentoRoleCell}>
+          <strong><i className={styles.roleDotKasir} />Kasir</strong>
+          <span>Transaksi</span>
+        </div>
+      </div>
+    )
+  }
+
+  return null
+}
+
+const AI_CHART_POINTS = [
+  { label: 'Jan', score: 40, leftPct: 2, topPct: 70, delta: 'Awal periode', tone: 'muted' as const, insight: 'Pencatatan kasir mulai terstruktur setiap hari.' },
+  { label: 'Feb', score: 52, leftPct: 21, topPct: 55, delta: '+12 poin', tone: 'positive' as const, insight: 'Arus kas mulai terbaca rapi tanpa hitung manual.' },
+  { label: 'Mar', score: 60, leftPct: 40, topPct: 46.25, delta: '+8 poin', tone: 'positive' as const, insight: 'Produk terlaris teridentifikasi untuk fokus stok.' },
+  { label: 'Apr', score: 58, leftPct: 59, topPct: 49.375, delta: '-2 poin', tone: 'muted' as const, insight: 'Penurunan ringan saat biaya operasional meningkat.' },
+  { label: 'Mei', score: 74, leftPct: 78, topPct: 30.625, delta: '+16 poin', tone: 'positive' as const, insight: 'Restok lebih tepat waktu menjaga ketersediaan menu.' },
+  { label: 'Jun', score: 82, leftPct: 97, topPct: 17.5, delta: '+18 poin', tone: 'positive' as const, insight: 'Penjualan meningkat 18% dibanding bulan lalu.' },
+]
+
 function ExampleChart() {
   const [inView, setInView] = useState(false)
   const [count, setCount] = useState(0)
+  const [selectedIdx, setSelectedIdx] = useState<number>(5)
+  const [hasInteracted, setHasInteracted] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -112,9 +265,11 @@ function ExampleChart() {
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (reduceMotion) {
-      setInView(true)
-      setCount(82)
-      return
+      const frame = requestAnimationFrame(() => {
+        setInView(true)
+        setCount(82)
+      })
+      return () => cancelAnimationFrame(frame)
     }
 
     const observer = new IntersectionObserver(
@@ -132,11 +287,11 @@ function ExampleChart() {
   }, [])
 
   useEffect(() => {
-    if (!inView) return
+    if (!inView || hasInteracted) return
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (reduceMotion) {
-      setCount(82)
-      return
+      const frame = requestAnimationFrame(() => setCount(82))
+      return () => cancelAnimationFrame(frame)
     }
 
     const target = 82
@@ -157,7 +312,15 @@ function ExampleChart() {
 
     frameId = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frameId)
-  }, [inView])
+  }, [inView, hasInteracted])
+
+  const activePoint = AI_CHART_POINTS[selectedIdx]
+  const displayScore = hasInteracted ? activePoint.score : count
+
+  const selectMonth = (idx: number) => {
+    setHasInteracted(true)
+    setSelectedIdx(idx)
+  }
 
   return (
     <div className={styles.chartCard} ref={cardRef}>
@@ -165,7 +328,9 @@ function ExampleChart() {
         <div>
           <h3>Performa Bisnis</h3>
         </div>
-        <span className={styles.chartPeriod}>6 bulan terakhir</span>
+        <span className={styles.chartPeriod}>
+          {hasInteracted ? `6 bulan terakhir · ${activePoint.label}` : '6 bulan terakhir'}
+        </span>
       </div>
 
       <div className={styles.chartValueRow}>
@@ -173,11 +338,15 @@ function ExampleChart() {
           <TrendingUp size={16} />
         </div>
         <div className={styles.chartScoreText}>
-          <strong>{count}</strong>
+          <strong>{displayScore}</strong>
           <span>/100</span>
         </div>
-        <span className={styles.chartTrend}>
-          <TrendingUp size={13} /> +18 poin
+        <span
+          className={`${styles.chartTrend} ${activePoint.tone === 'muted' ? styles.chartTrendMuted : ''}`}
+          aria-live="polite"
+        >
+          {activePoint.tone === 'positive' && <TrendingUp size={13} />}
+          {activePoint.delta}
         </span>
       </div>
 
@@ -193,208 +362,98 @@ function ExampleChart() {
           <span>25</span>
         </div>
 
-        <svg viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="chart-growth-fill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#2563eb" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
-            </linearGradient>
-          </defs>
+        <div className={styles.chartPlotArea}>
+          <svg viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="chart-growth-fill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="chart-growth-stroke" x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0%" stopColor="#3b82f6" />
+                <stop offset="100%" stopColor="#60a5fa" />
+              </linearGradient>
+            </defs>
 
-          {/* Area fill under curve */}
-          <path
-            className={`${styles.chartFillPath} ${inView ? styles.chartFillVisible : ''}`}
-            d="M 10 112 C 55 110, 65 90, 100 88 C 135 86, 160 80, 195 78 C 235 76, 255 84, 290 82 C 325 80, 355 56, 385 52 C 415 48, 450 32, 485 28 L 485 160 L 10 160 Z"
-            fill="url(#chart-growth-fill)"
+            <path
+              className={`${styles.chartFillPath} ${inView ? styles.chartFillVisible : ''}`}
+              d="M 10 112 C 55 104, 70 92, 105 88 C 145 84, 165 76, 200 74 C 240 72, 255 81, 295 79 C 335 76, 355 55, 390 49 C 425 42, 455 33, 485 28 L 485 160 L 10 160 Z"
+              fill="url(#chart-growth-fill)"
+            />
+
+            <path
+              className={`${styles.chartLinePath} ${inView ? styles.chartLineAnimated : ''}`}
+              d="M 10 112 C 55 104, 70 92, 105 88 C 145 84, 165 76, 200 74 C 240 72, 255 81, 295 79 C 335 76, 355 55, 390 49 C 425 42, 455 33, 485 28"
+              fill="none"
+              stroke="url(#chart-growth-stroke)"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+
+          {/* Hairline vertical guide + distortion-free circular HTML marker */}
+          <div
+            className={`${styles.chartGuideLine} ${inView ? styles.chartEndpointVisible : ''}`}
+            style={{ left: `${activePoint.leftPct}%` }}
+            aria-hidden="true"
           />
+          <div
+            className={`${styles.chartMarker} ${inView ? styles.chartEndpointVisible : ''}`}
+            style={{ left: `${activePoint.leftPct}%`, top: `${activePoint.topPct}%` }}
+            aria-hidden="true"
+          >
+            <span className={styles.chartMarkerPulse} />
+            <span className={styles.chartMarkerDot} />
+          </div>
 
-          {/* Spline line with drawing animation */}
-          <path
-            className={`${styles.chartLinePath} ${inView ? styles.chartLineAnimated : ''}`}
-            d="M 10 112 C 55 110, 65 90, 100 88 C 135 86, 160 80, 195 78 C 235 76, 255 84, 290 82 C 325 80, 355 56, 385 52 C 415 48, 450 32, 485 28"
-            fill="none"
-            stroke="#2563eb"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-
-          {/* Endpoint glowing dot & pulse */}
-          <g className={`${styles.chartEndpoint} ${inView ? styles.chartEndpointVisible : ''}`}>
-            <circle cx="485" cy="28" r="9" className={styles.pulseRing} />
-            <circle cx="485" cy="28" r="4.5" className={styles.chartDot} />
-          </g>
-        </svg>
+          <div className={styles.chartHitZones}>
+            {AI_CHART_POINTS.map((pt, idx) => (
+              <button
+                key={pt.label}
+                type="button"
+                className={styles.chartHitBtn}
+                onMouseEnter={() => selectMonth(idx)}
+                onFocus={() => selectMonth(idx)}
+                onClick={() => selectMonth(idx)}
+                aria-label={`Lihat performa bulan ${pt.label}: skor ${pt.score} dari 100`}
+              />
+            ))}
+          </div>
+        </div>
       </div>
 
-      <div className={styles.chartMonths} aria-hidden="true">
-        <span>Jan</span>
-        <span>Feb</span>
-        <span>Mar</span>
-        <span>Apr</span>
-        <span>Mei</span>
-        <span>Jun</span>
+      <div className={styles.chartMonths}>
+        {AI_CHART_POINTS.map((pt, idx) => (
+          <button
+            key={pt.label}
+            type="button"
+            className={`${styles.chartMonthBtn} ${idx === selectedIdx ? styles.chartMonthBtnActive : ''}`}
+            onMouseEnter={() => selectMonth(idx)}
+            onClick={() => selectMonth(idx)}
+            aria-pressed={idx === selectedIdx}
+          >
+            {pt.label}
+          </button>
+        ))}
       </div>
 
-      <div className={`${styles.insight} ${inView ? styles.insightVisible : ''}`}>
+      <button
+        type="button"
+        className={`${styles.insight} ${inView ? styles.insightVisible : ''}`}
+        onClick={() => selectMonth((selectedIdx + 1) % AI_CHART_POINTS.length)}
+        aria-label="Lihat ringkasan bulan berikutnya"
+      >
         <div className={styles.insightIcon}>
           <TrendingUp size={16} />
         </div>
         <div className={styles.insightContent}>
-          <strong>Tren Penjualan</strong>
-          <p>Penjualan meningkat 18% dibanding bulan lalu.</p>
+          <strong>{hasInteracted ? `Tren Penjualan · ${activePoint.label}` : 'Tren Penjualan'}</strong>
+          <p>{activePoint.insight}</p>
         </div>
         <ArrowRight size={15} className={styles.insightArrow} />
-      </div>
-    </div>
-  )
-}
-
-interface MobileCardItem {
-  number?: string
-  icon: string
-  title: string
-  description: string
-  label?: string
-  detail?: string
-}
-
-function getConciseDetail(item: MobileCardItem, fallbackIndex: number): string {
-  if (item.detail && item.detail !== 'Operasional · Bisnis · Insight') {
-    return item.detail
-  }
-  const featureShort: Record<string, string> = {
-    '01': 'Transaksi · Kasir & Shift',
-    '02': 'Laporan · Omzet & Laba',
-    '03': 'Analisis Bisnis · Skor AI',
-    '04': 'Inventaris · Stok & Mutasi',
-    '05': 'Keuangan · Kas & Piutang',
-    '06': 'Manajemen Tim · Hak Akses',
-  }
-  return featureShort[item.number || `0${fallbackIndex + 1}`] || item.label || 'Operasional'
-}
-
-function MobilePairsList({
-  items,
-  defaultIcon = Sparkles,
-}: {
-  items: MobileCardItem[]
-  defaultIcon?: LucideIcon
-}) {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null)
-
-  const pairs: Array<[MobileCardItem, MobileCardItem | undefined]> = []
-  for (let i = 0; i < items.length; i += 2) {
-    pairs.push([items[i], items[i + 1]])
-  }
-
-  const toggleExpand = (idx: number) => {
-    setExpandedIdx(prev => prev === idx ? null : idx)
-  }
-
-  return (
-    <div className={styles.mobilePairsList} aria-label="Mobile paired containers">
-      {pairs.map(([col1, col2], pIdx) => {
-        const idx1 = pIdx * 2
-        const isExpanded1 = expandedIdx === idx1
-        const Icon1 = resolveIcon(col1.icon, defaultIcon)
-        const num1 = col1.number || `0${idx1 + 1}`
-        const detail1 = getConciseDetail(col1, idx1)
-
-        const idx2 = pIdx * 2 + 1
-        const isExpanded2 = expandedIdx === idx2
-        const Icon2 = col2 ? resolveIcon(col2.icon, defaultIcon) : null
-        const num2 = col2 ? (col2.number || `0${idx2 + 1}`) : ''
-        const detail2 = col2 ? getConciseDetail(col2, idx2) : ''
-
-        return (
-          <div className={styles.mobilePairCard} key={pIdx}>
-            {/* Column 1 */}
-            <article
-              className={`${styles.mobilePairCol}${isExpanded1 ? ` ${styles.mobilePairColExpanded}` : ''}`}
-              onClick={() => toggleExpand(idx1)}
-              role="button"
-              tabIndex={0}
-              aria-expanded={isExpanded1}
-              aria-label={`Kartu ${num1}: ${col1.title}. Ketuk untuk ${isExpanded1 ? 'tutup' : 'baca selengkapnya'}`}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  toggleExpand(idx1)
-                }
-              }}
-            >
-              <div className={styles.mobileColTop}>
-                <span className={styles.mobileColNumber}>{num1}</span>
-                <span className={`${styles.mobileExpandIcon}${isExpanded1 ? ` ${styles.mobileExpandIconRotated}` : ''}`} aria-hidden="true">
-                  <ChevronDown size={12} />
-                </span>
-              </div>
-              <div className={styles.mobileColNotch} aria-hidden="true">
-                <div className={styles.mobileNotchDish}>
-                  <div className={styles.mobileNotchGlow} />
-                  <div className={styles.mobileIconBadge}>
-                    <Icon1 size={14} strokeWidth={2.2} />
-                  </div>
-                </div>
-              </div>
-              <h3 className={styles.mobileColTitle}>{col1.title}</h3>
-              <p className={`${styles.mobileColDescription}${isExpanded1 ? ` ${styles.mobileColDescriptionExpanded}` : ''}`}>
-                {col1.description}
-              </p>
-              <div className={`${styles.mobileColMeta}${isExpanded1 ? ` ${styles.mobileColMetaExpanded}` : ''}`}>
-                <Clock3 size={10} className={styles.mobileMetaClock} />
-                <span>{detail1}</span>
-              </div>
-            </article>
-
-            {/* Subtle Vertical Divider */}
-            {col2 && <div className={styles.mobilePairDivider} aria-hidden="true" />}
-
-            {/* Column 2 */}
-            {col2 && (
-              <article
-                className={`${styles.mobilePairCol}${isExpanded2 ? ` ${styles.mobilePairColExpanded}` : ''}`}
-                onClick={() => toggleExpand(idx2)}
-                role="button"
-                tabIndex={0}
-                aria-expanded={isExpanded2}
-                aria-label={`Kartu ${num2}: ${col2.title}. Ketuk untuk ${isExpanded2 ? 'tutup' : 'baca selengkapnya'}`}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    toggleExpand(idx2)
-                  }
-                }}
-              >
-                <div className={styles.mobileColTop}>
-                  <span className={styles.mobileColNumber}>{num2}</span>
-                  <span className={`${styles.mobileExpandIcon}${isExpanded2 ? ` ${styles.mobileExpandIconRotated}` : ''}`} aria-hidden="true">
-                    <ChevronDown size={12} />
-                  </span>
-                </div>
-                <div className={styles.mobileColNotch} aria-hidden="true">
-                  <div className={styles.mobileNotchDish}>
-                    <div className={styles.mobileNotchGlow} />
-                    <div className={styles.mobileIconBadge}>
-                      {Icon2 && <Icon2 size={14} strokeWidth={2.2} />}
-                    </div>
-                  </div>
-                </div>
-                <h3 className={styles.mobileColTitle}>{col2.title}</h3>
-                <p className={`${styles.mobileColDescription}${isExpanded2 ? ` ${styles.mobileColDescriptionExpanded}` : ''}`}>
-                  {col2.description}
-                </p>
-                <div className={`${styles.mobileColMeta}${isExpanded2 ? ` ${styles.mobileColMetaExpanded}` : ''}`}>
-                  <Clock3 size={10} className={styles.mobileMetaClock} />
-                  <span>{detail2}</span>
-                </div>
-              </article>
-            )}
-          </div>
-        )
-      })}
+      </button>
     </div>
   )
 }
@@ -404,31 +463,95 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
   const { isDark, setPreference } = useTheme()
   const [introActive, setIntroActive] = useState(true)
   const [isLeaving, setIsLeaving] = useState(false)
+  const [isScrolled, setIsScrolled] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showTermsModal, setShowTermsModal] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const navTimeoutRef = useRef<number | null>(null)
 
   const cms = content || (defaultContent as unknown as LandingCMSContent)
   const [selectedPlan, setSelectedPlan] = useState<string>(() => {
-    const pkgs = content?.pricing?.packages || defaultPackages
+    const pkgs = Array.isArray(content?.pricing?.packages) ? content.pricing.packages : defaultPackages
     const featured = pkgs.find(p => p.featured)
     return featured ? featured.name : 'Growth'
   })
 
+  const rawWhatsappDigits = (cms.contact?.whatsappNumber || '').replace(/\D/g, '')
+  const whatsappDigits = rawWhatsappDigits || '628980148297'
+
   const getPlanWhatsappUrl = (planName: string) => {
-    const phone = (cms.contact?.whatsappNumber || '628980148297').replace(/\D/g, '')
     const msg = `Halo tim Fluxa, saya tertarik dengan paket ${planName}. Mohon informasi lebih lanjut mengenai detail harga dan cara aktivasinya. Terima kasih.`
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+    return `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(msg)}`
   }
 
-  const whatsappUrl = `https://wa.me/${(cms.contact?.whatsappNumber || '628980148297').replace(/\D/g, '')}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
-  const featuresList = cms.features || []
-  const stepsList = cms.steps || []
-  const faqsList = cms.faqs || []
+  const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
+  const featuresList = Array.isArray(cms.features) ? cms.features : []
+  const stepsList = Array.isArray(cms.steps) ? cms.steps : []
+  const faqsList = Array.isArray(cms.faqs) ? cms.faqs : []
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timeout = window.setTimeout(() => setIntroActive(false), reduceMotion ? 0 : 2100)
+    const timeout = window.setTimeout(() => setIntroActive(false), reduceMotion ? 0 : 1680)
     return () => window.clearTimeout(timeout)
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 16)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  useEffect(() => {
+    const root = mainRef.current
+    if (!root) return
+
+    const targets = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'))
+    if (targets.length === 0) return
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduceMotion) {
+      targets.forEach((el) => {
+        el.setAttribute('data-revealed', 'true')
+        el.removeAttribute('data-reveal-delay')
+      })
+      return
+    }
+
+    const timeouts: number[] = []
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const target = entry.target as HTMLElement
+            target.setAttribute('data-revealed', 'true')
+            const timeoutId = window.setTimeout(() => {
+              target.removeAttribute('data-reveal-delay')
+            }, 950)
+            timeouts.push(timeoutId)
+            observer.unobserve(target)
+          }
+        })
+      },
+      { threshold: 0.06, rootMargin: '0px 0px -24px 0px' }
+    )
+
+    targets.forEach((el) => observer.observe(el))
+    return () => {
+      observer.disconnect()
+      timeouts.forEach((id) => window.clearTimeout(id))
+    }
+  }, [])
+
+  useEffect(() => {
+    const handlePageShow = () => setIsLeaving(false)
+    window.addEventListener('pageshow', handlePageShow)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+      if (navTimeoutRef.current !== null) {
+        window.clearTimeout(navTimeoutRef.current)
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -441,28 +564,28 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  useLayoutEffect(() => {
-    if (!window.location.hash) return
-
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${window.location.search}`,
-    )
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-  }, [])
-
   function handlePageClick(event: MouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return
 
     const anchor = event.target.closest('a')
     if (!anchor || anchor.target === '_blank' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
 
-    const destination = new URL(anchor.href, window.location.href)
+    let destination: URL
+    try {
+      destination = new URL(anchor.href, window.location.href)
+    } catch {
+      return
+    }
     if (destination.origin !== window.location.origin) return
 
     if (destination.pathname === window.location.pathname && destination.hash) {
-      const target = document.getElementById(decodeURIComponent(destination.hash.slice(1)))
+      let targetId = ''
+      try {
+        targetId = decodeURIComponent(destination.hash.slice(1))
+      } catch {
+        return
+      }
+      const target = document.getElementById(targetId)
       if (!target) return
 
       event.preventDefault()
@@ -482,26 +605,39 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
 
     setIsLeaving(true)
     setMobileMenuOpen(false)
-    window.setTimeout(() => router.push(`${destination.pathname}${destination.search}${destination.hash}`), 420)
+    if (navTimeoutRef.current !== null) {
+      window.clearTimeout(navTimeoutRef.current)
+    }
+    navTimeoutRef.current = window.setTimeout(() => {
+      navTimeoutRef.current = null
+      router.push(`${destination.pathname}${destination.search}${destination.hash}`)
+    }, 420)
   }
 
   return (
-    <main className={`${styles.page}${isLeaving ? ` ${styles.isLeaving}` : ''}`} onClick={handlePageClick}>
+    <main
+      ref={mainRef}
+      className={`${styles.page}${isLeaving ? ` ${styles.isLeaving}` : ''}`}
+      onClick={handlePageClick}
+    >
       {introActive && (
         <div className={styles.introOverlay} aria-hidden="true">
+          <div className={styles.introHorizonGlow} />
           <div className={styles.introContent}>
-            <span className={styles.introOrbit} />
-            <span className={styles.introGlow} />
-            <Image className={styles.introLogo} src="/Fluxa-Logo.webp" alt="" width={144} height={144} priority />
+            <Image className={styles.introLogo} src="/Fluxa-Logo.webp" alt="" width={132} height={132} priority />
             <span className={styles.introWordmark}>fluxa<span>.</span></span>
             <span className={styles.introCaption}>Membuka ruang untuk bisnis bertumbuh</span>
+            <span className={styles.introFluxLine} />
           </div>
+          <div className={styles.introHorizonEdge} />
         </div>
       )}
-      <header className={styles.header}>
+
+      {/* 1. Navbar */}
+      <header className={`${styles.header}${isScrolled ? ` ${styles.headerScrolled}` : ''}`}>
         <div className={styles.navWrap}>
           <Link className={styles.brand} href="/" aria-label="Fluxa, beranda">
-            <Image src="/Fluxa-Logo.webp" alt="Logo Fluxa" width={38} height={38} priority />
+            <Image src="/Fluxa-Logo.webp" alt="Logo Fluxa" width={32} height={32} priority />
             <span>fluxa<span className={styles.brandDot}>.</span></span>
           </Link>
 
@@ -520,9 +656,9 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
               aria-label={`Aktifkan mode ${isDark ? 'terang' : 'gelap'}`}
               title={`Mode ${isDark ? 'terang' : 'gelap'}`}
             >
-              {isDark ? <Moon size={15} /> : <Sun size={15} />}
-              <span>{isDark ? 'Terang' : 'Gelap'}</span>
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
+            <span className={styles.navActionDivider} aria-hidden="true" />
             <Link className={styles.loginLink} href="/login">Masuk</Link>
             <Link className={styles.navCta} href="/register">
               <span>Registrasi</span>
@@ -538,8 +674,7 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
               aria-label={`Aktifkan mode ${isDark ? 'terang' : 'gelap'}`}
               title={`Mode ${isDark ? 'terang' : 'gelap'}`}
             >
-              {isDark ? <Moon size={15} /> : <Sun size={15} />}
-              <span>{isDark ? 'Terang' : 'Gelap'}</span>
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
 
@@ -605,243 +740,199 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
         )}
       </header>
 
+      {/* 2. Hero Section */}
       <section className={styles.hero}>
-        <div className={styles.heroGlow} aria-hidden="true" />
+        <div className={styles.heroBackdrop} aria-hidden="true">
+          <div className={styles.heroAmbientGlow} />
+          <div className={styles.heroHorizon} />
+        </div>
+
         <div className={styles.heroInner}>
           <div className={styles.heroCopy}>
-            <div className={styles.heroEyebrowRow}>
-              <div className={styles.pill}><span /> {cms.hero?.eyebrow || 'Aplikasi Bisnis UMKM'}</div>
-              <div className={styles.heroStamp}><CircleDollarSign size={18} /> {cms.hero?.badge || 'Catat penjualan & pantau stok'}</div>
+            <div className={styles.heroEyebrowBar}>
+              <span className={styles.heroEyebrowText}>
+                {cms.hero?.eyebrow || 'Aplikasi Bisnis UMKM'}
+              </span>
+              <span className={styles.eyebrowDivider} aria-hidden="true" />
+              <span className={styles.heroStamp}>
+                {cms.hero?.badge || 'Catat penjualan & pantau stok'}
+              </span>
             </div>
-            <h1>{cms.hero?.title || 'Bisnis lebih terarah.'}<br /><span>{cms.hero?.titleHighlight || 'Tumbuh lebih percaya diri.'}</span></h1>
-            <p className={styles.heroDescription}>{cms.hero?.description || 'Kelola transaksi kasir, pantau persediaan barang, dan lihat laporan keuangan usaha Anda dalam satu aplikasi yang praktis.'}</p>
+
+            <h1>
+              {cms.hero?.title || 'Bisnis lebih terarah.'}
+              <br />
+              <span>{cms.hero?.titleHighlight || 'Tumbuh lebih percaya diri.'}</span>
+            </h1>
+
+            <p className={styles.heroDescription}>
+              {cms.hero?.description || 'Kelola transaksi kasir, pantau persediaan barang, dan lihat laporan keuangan usaha Anda dalam satu aplikasi yang praktis.'}
+            </p>
+
             <div className={styles.heroActions}>
-              <Link className={styles.primaryButton} href="/register">{cms.hero?.ctaText || 'Coba gratis 7 hari'} <ArrowRight size={17} /></Link>
-              <a className={styles.secondaryButton} href="#cara-kerja">{cms.hero?.ctaSecondaryText || 'Lihat cara kerja'}</a>
+              <Link className={styles.primaryButton} href="/register">
+                {cms.hero?.ctaText || 'Coba gratis 7 hari'}
+                <ArrowRight size={17} />
+              </Link>
+              <a className={styles.secondaryButton} href="#cara-kerja">
+                {cms.hero?.ctaSecondaryText || 'Lihat cara kerja'}
+              </a>
             </div>
-            <div className={styles.trustNote}><ShieldCheck size={17} /> {cms.hero?.trustNote || 'Data usaha Anda tersimpan dengan aman'}</div>
-          </div>
-          <div className={styles.heroVisual}>
-            <div className={styles.visualOrb} aria-hidden="true" />
-            <div className={styles.dashboardCard}>
-              {/* Header Ringkasan Bisnis */}
-              <div className={styles.dashboardTop}>
-                <div className={styles.dashHeaderLeft}>
-                  <span className={styles.dashHeaderIcon}>
-                    <Store size={15} />
-                  </span>
-                  <span className={styles.dashTitle}>Ringkasan Bisnis</span>
-                </div>
-                <div className={styles.dashPeriodBtn}>
-                  <Calendar size={12} />
-                  <span>7 hari terakhir</span>
-                  <ChevronRight size={12} />
-                </div>
-              </div>
 
-              {/* Kartu Statistik Total Penjualan & Transaksi */}
-              <div className={styles.metricGrid}>
-                <div className={styles.metric}>
-                  <div className={styles.metricHeader}>
-                    <span className={styles.metricIconWrap}>
-                      <ShoppingBag size={14} />
-                    </span>
-                    <span className={styles.metricLabel}>Total Penjualan</span>
-                  </div>
-                  <strong className={styles.metricValue}>Rp 12,8 jt</strong>
-                  <small className={styles.metricTrend}>
-                    <span className={styles.positive}><TrendingUp size={12} aria-hidden="true" /> 12,4%</span> <span>dari 7 hari sebelumnya</span>
-                  </small>
-                </div>
-
-                <div className={styles.metric}>
-                  <div className={styles.metricHeader}>
-                    <span className={styles.metricIconWrap}>
-                      <Receipt size={14} />
-                    </span>
-                    <span className={styles.metricLabel}>Jumlah Transaksi</span>
-                  </div>
-                  <strong className={styles.metricValue}>248</strong>
-                  <small className={styles.metricTrend}>
-                    <span className={styles.positive}><TrendingUp size={12} aria-hidden="true" /> 9,3%</span> <span>dari 7 hari sebelumnya</span>
-                  </small>
-                </div>
-              </div>
-
-              {/* Grafik Performa Penjualan */}
-              <div className={styles.miniChart}>
-                <div className={styles.miniChartHeader}>
-                  <span className={styles.miniChartTitle}>Performa Penjualan</span>
-                  <div className={styles.miniChartDropdown}>
-                    <span>7 hari</span>
-                    <ChevronDown size={13} />
-                  </div>
-                </div>
-
-                <div className={styles.chartWrapper}>
-                  <div className={styles.chartYAxis} aria-hidden="true">
-                    <span>15 jt</span>
-                    <span>10 jt</span>
-                    <span>5 jt</span>
-                    <span>0</span>
-                  </div>
-                  <div className={styles.chartCanvas}>
-                    <svg viewBox="0 0 340 100" preserveAspectRatio="none" aria-hidden="true">
-                      <defs>
-                        <linearGradient id="mini-fill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
-                          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
-                        </linearGradient>
-                      </defs>
-                      <line x1="0" y1="8" x2="340" y2="8" stroke="#f1f5f9" strokeDasharray="3 3" />
-                      <line x1="0" y1="38" x2="340" y2="38" stroke="#f1f5f9" strokeDasharray="3 3" />
-                      <line x1="0" y1="68" x2="340" y2="68" stroke="#f1f5f9" strokeDasharray="3 3" />
-                      <line x1="0" y1="96" x2="340" y2="96" stroke="#f1f5f9" />
-                      <path
-                        d="M 0 84 C 28 72 45 62 80 65 C 115 68 135 55 170 58 C 205 61 225 44 260 48 C 295 52 315 22 340 8 L 340 96 L 0 96 Z"
-                        fill="url(#mini-fill)"
-                      />
-                      <path
-                        d="M 0 84 C 28 72 45 62 80 65 C 115 68 135 55 170 58 C 205 61 225 44 260 48 C 295 52 315 22 340 8"
-                        fill="none"
-                        stroke="#2563eb"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                      />
-                      <circle cx="340" cy="8" r="4.5" fill="#2563eb" />
-                      <circle cx="340" cy="8" r="7.5" fill="none" stroke="#2563eb" strokeOpacity="0.35" strokeWidth="2" />
-                    </svg>
-                  </div>
-                </div>
-
-                <div className={styles.miniChartLabels} aria-hidden="true">
-                  <span>Sen</span>
-                  <span>Sel</span>
-                  <span>Rab</span>
-                  <span>Kam</span>
-                  <span>Jum</span>
-                  <span>Sab</span>
-                  <span>Min</span>
-                </div>
-              </div>
-
-              {/* Dua Kartu Operasional di Bagian Bawah */}
-              <div className={styles.dashBottomCards}>
-                <div className={styles.bottomCardSales}>
-                  <span className={styles.bottomCardIconBlue}>
-                    <BarChart3 size={16} />
-                  </span>
-                  <div className={styles.bottomCardContent}>
-                    <div className={styles.bottomCardTitleRow}>
-                      <strong>Ringkasan penjualan</strong>
-                      <ChevronRight size={12} className={styles.bottomCardArrow} />
-                    </div>
-                    <p>Penjualan tertinggi terjadi pada akhir pekan.</p>
-                  </div>
-                </div>
-
-                <div className={styles.bottomCardStatus}>
-                  <span className={styles.bottomCardIconGreen}>
-                    <Store size={16} />
-                  </span>
-                  <div className={styles.bottomCardContent}>
-                    <div className={styles.bottomCardTitleRow}>
-                      <strong>Bisnis terpantau</strong>
-                      <ChevronRight size={12} className={styles.bottomCardArrow} />
-                    </div>
-                    <p>Operasional berjalan normal.</p>
-                  </div>
-                </div>
-              </div>
+            <div className={styles.trustNote}>
+              <ShieldCheck size={16} />
+              {cms.hero?.trustNote || 'Data usaha Anda tersimpan dengan aman'}
             </div>
           </div>
         </div>
       </section>
 
-      <section className={styles.featureSection} id="fitur"><div className={styles.sectionWrap}>
-        <div className={styles.sectionHeading}><span className={styles.eyebrow}>FITUR UTAMA</span><h2>Operasional lebih rapi,<br /><span>langkah bisnis lebih pasti.</span></h2><p>Mulai dari pencatatan kasir hingga laporan keuangan, semua tersusun rapi agar Anda bisa fokus mengembangkan usaha.</p></div>
-        <div className={styles.featureGrid}>
-          {featuresList.map((item, idx) => {
-            const IconComponent = resolveIcon(item.icon)
-            const itemNumber = item.number || `0${idx + 1}`
-            const defaultFeatureDetails: Record<string, string> = {
-              '01': 'Transaksi · Kasir & Shift',
-              '02': 'Laporan · Omzet & Laba',
-              '03': 'Analisis Bisnis · Skor AI',
-              '04': 'Inventaris · Stok & Mutasi',
-              '05': 'Keuangan · Kas & Piutang',
-              '06': 'Manajemen Tim · Hak Akses',
-            }
-            const itemDetail = (item.detail && item.detail !== 'Operasional · Bisnis · Insight')
-              ? item.detail
-              : defaultFeatureDetails[itemNumber] || 'Transaksi'
-            return (
-              <article className={`${styles.notchCard} ${styles.notchCardVivid}`} key={idx}>
-                <div className={styles.notchCardHeader}>
-                  <span className={styles.notchCardNumber}>{itemNumber}</span>
-                </div>
-                <div className={styles.cardNotch} aria-hidden="true">
-                  <div className={styles.notchDishVivid}>
-                    <IconComponent className={styles.notchVividIcon} size={24} strokeWidth={2.2} />
+      {/* 3. Flagship Interactive Dashboard Preview */}
+      <section className={styles.previewSection} aria-label="Pratinjau dashboard Fluxa">
+        <DashboardPreview />
+      </section>
+
+      {/* 4. Enam Fitur Utama (Asymmetric Bento Grid) */}
+      <section className={styles.featureSection} id="fitur">
+        <div className={styles.sectionWrap} data-reveal="">
+          <div className={styles.sectionHeading}>
+            <span className={styles.eyebrow}>Fitur utama</span>
+            <h2>
+              Operasional lebih rapi,
+              <br />
+              <span>langkah bisnis lebih pasti.</span>
+            </h2>
+            <p>Mulai dari pencatatan kasir hingga laporan keuangan, semua tersusun rapi agar Anda bisa fokus mengembangkan usaha.</p>
+          </div>
+
+          <div className={styles.bentoGrid}>
+            {featuresList.map((item, idx) => {
+              const IconComponent = resolveIcon(item.icon)
+              const itemNumber = item.number || `0${idx + 1}`
+              const defaultFeatureDetails: Record<string, string> = {
+                '01': 'Transaksi · Kasir & Shift',
+                '02': 'Laporan · Omzet & Laba',
+                '03': 'Analisis Bisnis · Skor AI',
+                '04': 'Inventaris · Stok & Mutasi',
+                '05': 'Keuangan · Kas & Piutang',
+                '06': 'Manajemen Tim · Hak Akses',
+              }
+              const itemDetail = (item.detail && item.detail !== 'Operasional · Bisnis · Insight')
+                ? item.detail
+                : defaultFeatureDetails[itemNumber] || 'Transaksi'
+              const spanClass = BENTO_SPAN_MAP[idx] || styles.bentoSpan4
+
+              return (
+                <article
+                  className={`${styles.bentoCard} ${spanClass} ${idx === 0 || idx === 3 ? styles.bentoCardWideAccent : ''}`}
+                  key={idx}
+                >
+                  <div className={styles.bentoCardHeader}>
+                    <span className={styles.bentoIconWell}>
+                      <IconComponent size={19} strokeWidth={2} />
+                    </span>
+                    <span className={styles.bentoNumber}>{itemNumber}</span>
                   </div>
-                </div>
-                <h3 className={styles.notchCardTitle}>{item.title}</h3>
-                <p className={styles.notchCardDescription}>{item.description}</p>
-                <div className={styles.notchCardDivider} />
-                <div className={styles.notchCardMeta}>{itemDetail}</div>
-              </article>
-            )
-          })}
-        </div>
-      </div></section>
 
-      <section className={styles.aiSection}><div className={`${styles.sectionWrap} ${styles.aiLayout}`}>
-        <div className={styles.aiCopy}>
-          <span className={styles.eyebrow}><TrendingUp size={14} /> {cms.aiInsight?.eyebrow || 'ANALISIS USAHA'}</span>
-          <h2>{cms.aiInsight?.title || 'Bukan sekadar angka.'}<br /><span>{cms.aiInsight?.titleHighlight || 'Pahami arah bisnis Anda.'}</span></h2>
-          <p>{cms.aiInsight?.description || 'Fluxa membaca pola transaksi harian Anda, lalu merangkumnya menjadi informasi ringkas yang siap dijadikan panduan langkah berikutnya.'}</p>
-          <ul className={styles.checkList}>
-            {(cms.aiInsight?.checklist || [
-              'Evaluasi kesehatan usaha secara berkala',
-              'Pantau tren penjualan dan arus kas',
-              'Saran praktis berdasarkan data usaha',
-            ]).map((checkItem, idx) => (
-              <li key={idx}><Check size={16} /> {checkItem}</li>
-            ))}
-          </ul>
-          <a href="#cara-kerja" className={styles.textLink}>Lihat cara kerja Fluxa <ArrowRight size={16} /></a>
-        </div>
-        <ExampleChart />
-      </div></section>
-
-      <section className={styles.howSection} id="cara-kerja"><div className={styles.sectionWrap}>
-        <div className={styles.sectionHeading}><span className={styles.eyebrow}>MUDAH DIMULAI</span><h2>Dari transaksi harian<br /><span>menjadi langkah nyata.</span></h2></div>
-        <div className={styles.steps}>
-          {stepsList.map((step, idx) => {
-            const StepIcon = resolveIcon(step.icon, Database)
-            const stepNumber = step.number || `0${idx + 1}`
-            return (
-              <article className={`${styles.notchCard} ${styles.notchCardVivid}`} key={idx}>
-                <div className={styles.notchCardHeader}>
-                  <span className={styles.notchCardNumber}>{stepNumber}</span>
-                </div>
-                <div className={styles.cardNotch} aria-hidden="true">
-                  <div className={styles.notchDishVivid}>
-                    <StepIcon className={styles.notchVividIcon} size={24} strokeWidth={2.2} />
+                  <div className={styles.bentoBody}>
+                    <h3 className={styles.bentoTitle}>{item.title}</h3>
+                    <p className={styles.bentoDescription}>{item.description}</p>
+                    <BentoDecor index={idx} />
                   </div>
-                </div>
-                <h3 className={styles.notchCardTitle}>{step.title}</h3>
-                <p className={styles.notchCardDescription}>{step.description}</p>
-                <div className={styles.notchCardDivider} />
-                <div className={styles.notchCardMeta}>{step.detail}</div>
-              </article>
-            )
-          })}
-        </div>
-      </div></section>
 
+                  <div className={styles.bentoFooter}>
+                    <div className={styles.bentoDivider} />
+                    <span className={styles.bentoMeta}>{itemDetail}</span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. FluxAI */}
+      <section className={styles.aiSection}>
+        <div className={styles.aiBackdropGlow} aria-hidden="true" />
+        <div className={`${styles.sectionWrap} ${styles.aiLayout}`} data-reveal="">
+          <div className={styles.aiCopy}>
+            <span className={styles.eyebrow}>
+              {cms.aiInsight?.eyebrow || 'Analisis usaha'}
+            </span>
+            <h2>
+              {cms.aiInsight?.title || 'Bukan sekadar angka.'}
+              <br />
+              <span>{cms.aiInsight?.titleHighlight || 'Pahami arah bisnis Anda.'}</span>
+            </h2>
+            <p>
+              {cms.aiInsight?.description || 'Fluxa membaca pola transaksi harian Anda, lalu merangkumnya menjadi informasi ringkas yang siap dijadikan panduan langkah berikutnya.'}
+            </p>
+            <ul className={styles.checkList}>
+              {(cms.aiInsight?.checklist || [
+                'Evaluasi kesehatan usaha secara berkala',
+                'Pantau tren penjualan dan arus kas',
+                'Saran praktis berdasarkan data usaha',
+              ]).map((checkItem, idx) => (
+                <li key={idx}>
+                  <Check size={16} strokeWidth={2.4} className={styles.checkIcon} />
+                  <span>{checkItem}</span>
+                </li>
+              ))}
+            </ul>
+            <a href="#cara-kerja" className={styles.textLink}>
+              Lihat cara kerja Fluxa <ArrowRight size={16} />
+            </a>
+          </div>
+
+          <div>
+            <ExampleChart />
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Cara Kerja */}
+      <section className={styles.howSection} id="cara-kerja">
+        <div className={styles.sectionWrap} data-reveal="">
+          <div className={styles.sectionHeading}>
+            <span className={styles.eyebrow}>Cara kerja</span>
+            <h2>
+              Dari transaksi harian
+              <br />
+              <span>menjadi langkah nyata.</span>
+            </h2>
+          </div>
+
+          <div className={styles.steps}>
+            <div className={styles.stepsConnector} aria-hidden="true" />
+            {stepsList.map((step, idx) => {
+              const StepIcon = resolveIcon(step.icon, Database)
+              const stepNumber = step.number || `0${idx + 1}`
+              return (
+                <article className={styles.stepCard} key={idx}>
+                  <div className={styles.stepCardTop}>
+                    <span className={styles.stepIconBadge}>
+                      <StepIcon size={19} strokeWidth={2} />
+                    </span>
+                    <span className={styles.stepNumber}>{stepNumber}</span>
+                  </div>
+
+                  <h3 className={styles.stepTitle}>{step.title}</h3>
+                  <p className={styles.stepDescription}>{step.description}</p>
+
+                  <div className={styles.stepFooter}>
+                    <div className={styles.stepDivider} />
+                    <span className={styles.stepMeta}>{step.detail}</span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. Kontak dan WhatsApp CTA */}
       <section className={styles.contactSection} id="kontak">
-        <div className={styles.contactCard}>
+        <div className={styles.contactCard} data-reveal="">
           <div className={styles.contactIconBox} aria-hidden="true">
             <WhatsAppIcon size={24} />
           </div>
@@ -879,35 +970,54 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
         </div>
       </section>
 
+      {/* 8. CTA Registrasi */}
       <section className={styles.trialSection} id="trial">
-        <div className={styles.trialDecor} aria-hidden="true"><span /><span /><span /></div>
-        <div className={styles.trialContent}>
-          <span className={styles.trialPill}><Sparkles size={14} /> {cms.trialBanner?.pill || 'MULAI BERSAMA FLUXA'}</span>
-          <h2>
-            {cms.trialBanner?.title || 'Mulai bisnis Anda'}<br />
-            <span>
-              {cms.trialBanner?.titleHighlight
-                ? (cms.trialBanner.titleHighlight.trim().startsWith('dengan ')
-                    ? cms.trialBanner.titleHighlight.trim()
-                    : `dengan ${cms.trialBanner.titleHighlight.trim()}`)
-                : 'dengan cara yang fleksibel.'}
+        <div className={styles.trialFrame} data-reveal="">
+          <div className={styles.trialGrid} aria-hidden="true" />
+          <div className={styles.trialHorizonArc} aria-hidden="true" />
+          <div className={styles.trialContent}>
+            <span className={styles.trialPill}>
+              {cms.trialBanner?.pill || 'Mulai bersama Fluxa'}
             </span>
-          </h2>
-          <p>{cms.trialBanner?.description || 'Daftar sekarang untuk mencoba seluruh fitur selama 7 hari gratis, atau langsung pilih paket langganan sesuai kebutuhan.'}</p>
-          <Link className={styles.trialButton} href="/register">{cms.trialBanner?.ctaText || 'Mulai Sekarang'} <ArrowRight size={17} /></Link>
-          <span className={styles.trialFootnote}><ShieldCheck size={15} /> {cms.trialBanner?.footnote || 'Langganan instan melalui Midtrans atau coba gratis selama 7 hari.'}</span>
+            <h2>
+              {cms.trialBanner?.title || 'Mulai bisnis Anda'}
+              <br />
+              <span>
+                {cms.trialBanner?.titleHighlight
+                  ? (cms.trialBanner.titleHighlight.trim().startsWith('dengan ')
+                      ? cms.trialBanner.titleHighlight.trim()
+                      : `dengan ${cms.trialBanner.titleHighlight.trim()}`)
+                  : 'dengan cara yang fleksibel.'}
+              </span>
+            </h2>
+            <p>
+              {cms.trialBanner?.description || 'Daftar sekarang untuk mencoba seluruh fitur selama 7 hari gratis, atau langsung pilih paket langganan sesuai kebutuhan.'}
+            </p>
+            <Link className={styles.trialButton} href="/register">
+              {cms.trialBanner?.ctaText || 'Mulai Sekarang'}
+              <ArrowRight size={17} />
+            </Link>
+            <span className={styles.trialFootnote}>
+              <ShieldCheck size={15} />
+              {cms.trialBanner?.footnote || 'Langganan instan melalui Midtrans atau coba gratis selama 7 hari.'}
+            </span>
+          </div>
         </div>
       </section>
 
+      {/* 9. Pricing */}
       <section className={styles.pricingSection} id="paket">
-        <div className={styles.sectionWrap}>
+        <div className={styles.sectionWrap} data-reveal="">
           <div className={styles.sectionHeading}>
-            <span className={styles.eyebrow}>{cms.pricing?.eyebrow || 'PILIHAN PAKET'}</span>
+            <span className={styles.eyebrow}>{cms.pricing?.eyebrow || 'Pilihan paket'}</span>
             <h2>
-              {cms.pricing?.title || 'Paket yang tumbuh'}<br />
+              {cms.pricing?.title || 'Paket yang tumbuh'}
+              <br />
               <span>{cms.pricing?.titleHighlight || 'bersama bisnis Anda.'}</span>
             </h2>
-            <p>{cms.pricing?.description || 'Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.'}</p>
+            <p>
+              {cms.pricing?.description || 'Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.'}
+            </p>
           </div>
           <div className={styles.packageGrid}>
             {(cms.pricing?.packages || defaultPackages).map((plan, idx) => {
@@ -938,7 +1048,7 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
                     href={getPlanWhatsappUrl(plan.name)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={(e) => {
+                    onClick={() => {
                       setSelectedPlan(plan.name)
                     }}
                   >
@@ -965,19 +1075,65 @@ export default function LandingPage({ content }: { content?: LandingCMSContent }
         </div>
       </section>
 
-      <section className={styles.faqSection} id="faq"><div className={`${styles.sectionWrap} ${styles.faqLayout}`}>
-        <div className={styles.faqIntro}><span className={styles.eyebrow}>FAQ</span><h2>Pertanyaan yang<br /><span>sering ditanyakan.</span></h2><p>Belum menemukan jawaban? Hubungi tim Fluxa untuk informasi lebih lanjut.</p><a className={styles.textLink} href={whatsappUrl} target="_blank" rel="noopener noreferrer">Hubungi kami via WhatsApp <ArrowRight size={16} /></a></div>
-        <div className={styles.faqList}>
-          {faqsList.map((faq, idx) => (
-            <details className={styles.faqItem} key={idx}>
-              <summary>{faq.question}<ChevronDown size={18} /></summary>
-              <p>{faq.answer}</p>
-            </details>
-          ))}
+      {/* 10. FAQ */}
+      <section className={styles.faqSection} id="faq">
+        <div className={`${styles.sectionWrap} ${styles.faqLayout}`} data-reveal="">
+          <div className={styles.faqIntro}>
+            <span className={styles.eyebrow}>FAQ</span>
+            <h2>
+              Pertanyaan yang
+              <br />
+              <span>sering ditanyakan.</span>
+            </h2>
+            <p>Belum menemukan jawaban? Hubungi tim Fluxa untuk informasi lebih lanjut.</p>
+            <a className={styles.textLink} href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+              Hubungi kami via WhatsApp <ArrowRight size={16} />
+            </a>
+          </div>
+          <div className={styles.faqList}>
+            {faqsList.map((faq, idx) => (
+              <details className={styles.faqItem} key={idx}>
+                <summary>
+                  <span>{faq.question}</span>
+                  <ChevronDown size={17} className={styles.faqChevron} />
+                </summary>
+                <p>{faq.answer}</p>
+              </details>
+            ))}
+          </div>
         </div>
-      </div></section>
+      </section>
 
-      <footer className={styles.footer}><div className={styles.footerInner}><Link className={styles.brand} href="/"><Image src="/Fluxa-Logo.webp" alt="" width={34} height={34} /><span>fluxa<span className={styles.brandDot}>.</span></span></Link><p>{cms.footer?.tagline || 'Pencatatan rapi, usaha makin berkembang.'}</p><div><a href="#fitur">Fitur</a><a href="#paket">Paket</a><a href="#faq">FAQ</a><a href="#kontak">Kontak</a><button type="button" onClick={() => setShowTermsModal(true)} style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', font: 'inherit', textDecoration: 'underline', textUnderlineOffset: '3px' }}>Syarat &amp; Ketentuan</button><Link href="/login">Masuk</Link></div></div><span className={styles.copyright}>© {new Date().getFullYear()} Fluxa. {cms.footer?.copyright || 'Semua hak dilindungi.'}</span></footer>
+      {/* 11. Footer */}
+      <footer className={styles.footer}>
+        <div className={styles.footerInner}>
+          <div className={styles.footerBrandCol}>
+            <Link className={styles.brand} href="/">
+              <Image src="/Fluxa-Logo.webp" alt="" width={32} height={32} />
+              <span>fluxa<span className={styles.brandDot}>.</span></span>
+            </Link>
+            <p>{cms.footer?.tagline || 'Pencatatan rapi, usaha makin berkembang.'}</p>
+          </div>
+          <div className={styles.footerLinks}>
+            <a href="#fitur">Fitur</a>
+            <a href="#cara-kerja">Cara kerja</a>
+            <a href="#paket">Paket</a>
+            <a href="#faq">FAQ</a>
+            <a href="#kontak">Kontak</a>
+            <button
+              type="button"
+              className={styles.footerLinkBtn}
+              onClick={() => setShowTermsModal(true)}
+            >
+              Syarat &amp; Ketentuan
+            </button>
+            <Link href="/login">Masuk</Link>
+          </div>
+        </div>
+        <span className={styles.copyright}>
+          © {new Date().getFullYear()} Fluxa. {cms.footer?.copyright || 'Semua hak dilindungi.'}
+        </span>
+      </footer>
 
       <TermsModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
 

@@ -486,3 +486,93 @@
     right: 0;
   }
 }
+
+/* Dark Mode Harmonization (Fluxa Palette) */
+:global(html[data-theme="dark"]) .chatWindow {
+  background: #0d182e;
+  border-color: rgba(148, 168, 198, 0.2);
+  box-shadow: 0 24px 60px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+:global(html[data-theme="dark"]) .noticeBanner {
+  background: #0a1426;
+  border-bottom-color: rgba(148, 168, 198, 0.14);
+  color: #94a8c6;
+}
+
+:global(html[data-theme="dark"]) .noticeBanner strong {
+  color: #edf4ff;
+}
+
+:global(html[data-theme="dark"]) .messagesList {
+  background-color: #070d1b;
+}
+
+:global(html[data-theme="dark"]) .messagesList::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 168, 198, 0.28);
+}
+
+:global(html[data-theme="dark"]) .bubbleAssistant {
+  background: #101b31;
+  color: #dce7f7;
+  border-color: rgba(148, 168, 198, 0.18);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+:global(html[data-theme="dark"]) .bubbleAssistant strong {
+  color: #edf4ff;
+}
+
+:global(html[data-theme="dark"]) .bubbleAssistant .msgTime {
+  color: #7d92b2;
+}
+
+:global(html[data-theme="dark"]) .chipBtn {
+  background: #101b31;
+  border-color: rgba(96, 165, 250, 0.28);
+  color: #93c5fd;
+  box-shadow: none;
+}
+
+:global(html[data-theme="dark"]) .chipBtn:hover {
+  background: rgba(79, 131, 255, 0.18);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #ffffff;
+}
+
+:global(html[data-theme="dark"]) .typingBubble {
+  background: #101b31;
+  border-color: rgba(148, 168, 198, 0.18);
+}
+
+:global(html[data-theme="dark"]) .inputForm {
+  background: #0d182e;
+  border-top-color: rgba(148, 168, 198, 0.16);
+}
+
+:global(html[data-theme="dark"]) .chatInput {
+  background: #070d1b;
+  border-color: rgba(148, 168, 198, 0.2);
+  color: #edf4ff;
+}
+
+:global(html[data-theme="dark"]) .chatInput::placeholder {
+  color: #6e83a3;
+}
+
+:global(html[data-theme="dark"]) .chatInput:focus {
+  border-color: #4f83ff;
+  background: #091329;
+  box-shadow: 0 0 0 3px rgba(79, 131, 255, 0.2);
+}
+
+:global(html[data-theme="dark"]) .footerHandover {
+  background: #091329;
+  border-top-color: rgba(148, 168, 198, 0.14);
+  color: #94a8c6;
+}
+
+:global(html[data-theme="dark"]) .footerHandover a {
+  color: #34d399;
+}
+

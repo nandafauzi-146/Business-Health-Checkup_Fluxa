@@ -1,10 +1,18 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
-import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts'
-import { Sparkles, RefreshCw, CheckCircle, AlertTriangle, Bot, Activity, Layers, ArrowUpRight, DollarSign, Calendar, Users, FileText, Building2 } from 'lucide-react'
+import { Sparkles, RefreshCw, CheckCircle, Bot, DollarSign, Building2 } from 'lucide-react'
 import { SectionCard, StatusTag, FormatRupiah } from '@/components/ui/Cards'
 import { PageHeader } from '@/components/layout/Topbar'
+import {
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+} from 'recharts'
 import { FinancialHealthInput, BusinessHealthDiagnosis } from '@intelligence/index'
 import { normalizeAiResponseText } from '@intelligence/ai/normalize-text'
 import { getUserFacingError } from '@/lib/user-facing-error'
@@ -12,11 +20,21 @@ import { getUserFacingError } from '@/lib/user-facing-error'
 interface Props {
   initialInput: FinancialHealthInput
   initialDiagnosis: BusinessHealthDiagnosis
-  pastCheckups: any[]
+  pastCheckups?: any[]
   ownerId: string
 }
 
-// Markdown formatter yang rapi dan elegan untuk narasi AI eksekutif
+function renderBoldText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
+// Markdown formatter yang rapi dan aman untuk narasi AI eksekutif
 function FormattedAiNarration({ text }: { text: string }) {
   if (!text) return null
 
@@ -56,9 +74,7 @@ function FormattedAiNarration({ text }: { text: string }) {
           return (
             <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', paddingLeft: 4 }}>
               <span style={{ color: 'var(--acc)', fontWeight: 800, marginTop: 2 }}>•</span>
-              <div dangerouslySetInnerHTML={{
-                __html: content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-              }} />
+              <div>{renderBoldText(content)}</div>
             </div>
           )
         }
@@ -70,9 +86,7 @@ function FormattedAiNarration({ text }: { text: string }) {
             return (
               <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', paddingLeft: 4 }}>
                 <span style={{ color: 'var(--acc)', fontWeight: 800, minWidth: 20 }}>{match[1]}</span>
-                <div dangerouslySetInnerHTML={{
-                  __html: match[2].replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                }} />
+                <div>{renderBoldText(match[2])}</div>
               </div>
             )
           }
@@ -80,9 +94,7 @@ function FormattedAiNarration({ text }: { text: string }) {
 
         // Regular paragraph with bold support
         return (
-          <p key={idx} style={{ margin: 0 }} dangerouslySetInnerHTML={{
-            __html: trimmed.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-          }} />
+          <p key={idx} style={{ margin: 0 }}>{renderBoldText(trimmed)}</p>
         )
       })}
     </div>
@@ -92,12 +104,11 @@ function FormattedAiNarration({ text }: { text: string }) {
 export default function BusinessHealthClient({
   initialInput,
   initialDiagnosis,
-  pastCheckups,
   ownerId
 }: Props) {
   const cacheKey = `fluxa_ai_narration_cache:${ownerId}`
 
-  const [input] = useState<FinancialHealthInput>(initialInput)
+  const [input, setInput] = useState<FinancialHealthInput>(initialInput)
   const [diagnosis, setDiagnosis] = useState<BusinessHealthDiagnosis>(initialDiagnosis)
   const [loading, setLoading] = useState(false)
 
@@ -106,7 +117,6 @@ export default function BusinessHealthClient({
     initialDiagnosis.ai_insights || initialDiagnosis.summary || ''
   )
   const [aiSource, setAiSource] = useState<'ai_llm' | 'heuristic_engine'>('heuristic_engine')
-  const [aiModel, setAiModel] = useState<string | null>(null)
 
   // Restore cache dari sessionStorage setelah komponen mount di browser
   useEffect(() => {
@@ -116,21 +126,15 @@ export default function BusinessHealthClient({
         const parsed = JSON.parse(cached)
         if (parsed.narration) setAiNarration(parsed.narration)
         if (parsed.source) setAiSource(parsed.source)
-        if (parsed.model) {
-          const cleanModel = String(parsed.model).toLowerCase().includes('gemini')
-            ? 'FluxAI Intelligence Engine (Live)'
-            : parsed.model
-          setAiModel(cleanModel)
-        }
       }
     } catch {
       /* ignore */
     }
   }, [cacheKey])
-  // Simpan ke sessionStorage setiap kali narasi/source/model berubah
-  const persistCache = useCallback((narration: string, source: string, model: string | null) => {
+  // Simpan ke sessionStorage setiap kali narasi/source berubah
+  const persistCache = useCallback((narration: string, source: string) => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem(cacheKey, JSON.stringify({ narration, source, model }))
+      sessionStorage.setItem(cacheKey, JSON.stringify({ narration, source }))
     }
   }, [cacheKey])
 
@@ -150,19 +154,20 @@ export default function BusinessHealthClient({
         })
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Gagal generate diagnosis')
 
       if (data.data) {
         const newNarration = data.data.ai_insights || data.data.summary
         const newSource = data.data.source
-        const newModel = data.data.model || null
+        if (data.data.input) {
+          setInput(data.data.input)
+        }
         setDiagnosis(data.data)
         setAiNarration(newNarration)
         setAiSource(newSource)
-        setAiModel(newModel)
         // Simpan ke cache agar tidak hilang saat navigasi
-        persistCache(newNarration, newSource, newModel)
+        persistCache(newNarration, newSource)
       }
     } catch (err: any) {
       console.error('Error generating AI checkup:', err)
@@ -178,8 +183,7 @@ export default function BusinessHealthClient({
 
   const radarData = dimensions.map(d => ({
     subject: d.dimension,
-    score: d.score,
-    fullMark: 100
+    score: d.score
   }))
 
   const scoreColor = (score: number) =>
@@ -237,7 +241,7 @@ export default function BusinessHealthClient({
               </span>
             </div>
             <div style={{ fontSize: 11, color: 'var(--mute)' }}>
-              Sumber data transaksi: Supabase DB ({input.period_start} s/d {input.period_end}) • Omzet: <FormatRupiah amount={input.revenue} /> • Piutang Riil: <FormatRupiah amount={input.receivables} />
+              Sumber data transaksi: Supabase DB ({input.period_start} s/d {input.period_end}) • Omzet: <FormatRupiah amount={input.revenue} /> • Utang: <FormatRupiah amount={input.payables} /> • Piutang: <FormatRupiah amount={input.receivables} />
             </div>
           </div>
         </div>
@@ -280,19 +284,53 @@ export default function BusinessHealthClient({
 
         {/* Radar Chart 6 Dimensi */}
         <SectionCard title="Radar 6 Dimensi Kesehatan Bisnis">
-          <div style={{ height: 260, width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radarData}>
-                <PolarGrid stroke="var(--line)" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 12, fill: 'var(--mute)', fontWeight: 600 }} />
-                <Radar name="Skor" dataKey="score" stroke="var(--acc)" fill="var(--acc)" fillOpacity={0.25} />
-                <Tooltip
-                  formatter={(val: any) => [`${val}/100`, 'Skor']}
-                  contentStyle={{ background: 'var(--panel)', color: 'var(--ink)', borderRadius: 8, border: '1px solid var(--line)', fontSize: 12 }}
-                />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
+          {radarData.length === 0 ? (
+            <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--mute)', fontSize: 13 }}>
+              Data skor dimensi belum tersedia.
+            </div>
+          ) : (
+            <div
+              role="img"
+              aria-label="Radar skor kesehatan bisnis untuk enam dimensi"
+              style={{ width: '100%', height: 280, minWidth: 0 }}
+            >
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={280}>
+                <RadarChart data={radarData} outerRadius="62%" margin={{ top: 16, right: 28, bottom: 12, left: 28 }}>
+                  <PolarGrid stroke="var(--line)" />
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fill: 'var(--mute)', fontSize: 10, fontWeight: 600 }}
+                  />
+                  <PolarRadiusAxis
+                    angle={30}
+                    domain={[0, 100]}
+                    tick={false}
+                    axisLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'var(--panel)',
+                      border: '1px solid var(--line)',
+                      borderRadius: 10,
+                      color: 'var(--ink)',
+                      fontSize: 12,
+                    }}
+                    formatter={value => [`${Number(value)}/100`, 'Skor']}
+                  />
+                  <Radar
+                    name="Skor kesehatan"
+                    dataKey="score"
+                    stroke="var(--acc)"
+                    fill="var(--acc)"
+                    fillOpacity={0.24}
+                    strokeWidth={2}
+                    dot={{ r: 3, fill: 'var(--acc)' }}
+                    isAnimationActive={false}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </SectionCard>
       </div>
 
@@ -371,46 +409,88 @@ export default function BusinessHealthClient({
 
       {/* Audit Data Konkret dari Database (Bukti Transparansi) */}
       <div style={{ marginBottom: 20 }}>
-        <SectionCard title="Audit Bukti Database: Rincian Hutang Operasional, Supplier & Beban Riil yang Dianalisis AI">
+        <SectionCard title="Audit Bukti Database: Rincian Utang, Piutang & Beban Riil yang Dianalisis AI">
           <div className="hb-audit-grid">
-            {/* Tabel Hutang Operasional & Supplier Riil */}
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Building2 size={15} color="var(--warn)" />
-                Hutang Operasional, Sewa & Supplier ({input.receivable_details?.length || 0})
+            {/* Tabel Utang & Piutang Riil */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Building2 size={15} color="var(--warn)" />
+                  Utang Usaha & Supplier ({input.payable_details?.length || 0})
+                </div>
+                <div className="table-container">
+                  <table className="data-table" style={{ fontSize: 12, minWidth: 420 }}>
+                    <thead>
+                      <tr>
+                        <th>Pihak / Supplier</th>
+                        <th>Tgl Buat</th>
+                        <th>Jatuh Tempo</th>
+                        <th>Sisa Utang</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {input.payable_details && input.payable_details.length > 0 ? (
+                        input.payable_details.map((r, i) => {
+                          const isOverdue = r.due_date && new Date(r.due_date) < new Date()
+                          return (
+                            <tr key={i}>
+                              <td style={{ fontWeight: 600 }}>{r.customer_name}</td>
+                              <td style={{ color: 'var(--mute)' }}>{r.created_at.split('T')[0]}</td>
+                              <td style={{ color: isOverdue ? 'var(--bad)' : 'var(--ink)', fontWeight: isOverdue ? 700 : 400 }}>
+                                {r.due_date || '-'} {isOverdue && <span style={{ color: 'var(--bad)', fontSize: 10 }}>[LEWAT]</span>}
+                              </td>
+                              <td style={{ fontWeight: 700, color: 'var(--warn)' }}>
+                                <FormatRupiah amount={r.remaining_amount} />
+                              </td>
+                            </tr>
+                          )
+                        })
+                      ) : (
+                        <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--mute)' }}>Tidak ada utang usaha</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div className="table-container">
-                <table className="data-table" style={{ fontSize: 12, minWidth: 420 }}>
-                  <thead>
-                    <tr>
-                      <th>Pihak / Mitra</th>
-                      <th>Tgl Buat</th>
-                      <th>Jatuh Tempo</th>
-                      <th>Sisa Tagihan</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {input.receivable_details && input.receivable_details.length > 0 ? (
-                      input.receivable_details.map((r, i) => {
-                        const isOverdue = r.due_date && new Date(r.due_date) < new Date()
-                        return (
-                          <tr key={i}>
-                            <td style={{ fontWeight: 600 }}>{r.customer_name}</td>
-                            <td style={{ color: 'var(--mute)' }}>{r.created_at.split('T')[0]}</td>
-                            <td style={{ color: isOverdue ? 'var(--bad)' : 'var(--ink)', fontWeight: isOverdue ? 700 : 400 }}>
-                              {r.due_date || '-'} {isOverdue && <span style={{ color: 'var(--bad)', fontSize: 10 }}>[LEWAT]</span>}
-                            </td>
-                            <td style={{ fontWeight: 700, color: 'var(--warn)' }}>
-                              <FormatRupiah amount={r.remaining_amount} />
-                            </td>
-                          </tr>
-                        )
-                      })
-                    ) : (
-                      <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--mute)' }}>Tidak ada piutang</td></tr>
-                    )}
-                  </tbody>
-                </table>
+
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Building2 size={15} color="var(--acc)" />
+                  Piutang Usaha & Pelanggan ({input.receivable_details?.length || 0})
+                </div>
+                <div className="table-container">
+                  <table className="data-table" style={{ fontSize: 12, minWidth: 420 }}>
+                    <thead>
+                      <tr>
+                        <th>Pihak / Pelanggan</th>
+                        <th>Tgl Buat</th>
+                        <th>Jatuh Tempo</th>
+                        <th>Sisa Piutang</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {input.receivable_details && input.receivable_details.length > 0 ? (
+                        input.receivable_details.map((r, i) => {
+                          const isOverdue = r.due_date && new Date(r.due_date) < new Date()
+                          return (
+                            <tr key={i}>
+                              <td style={{ fontWeight: 600 }}>{r.customer_name}</td>
+                              <td style={{ color: 'var(--mute)' }}>{r.created_at.split('T')[0]}</td>
+                              <td style={{ color: isOverdue ? 'var(--bad)' : 'var(--ink)', fontWeight: isOverdue ? 700 : 400 }}>
+                                {r.due_date || '-'} {isOverdue && <span style={{ color: 'var(--bad)', fontSize: 10 }}>[LEWAT]</span>}
+                              </td>
+                              <td style={{ fontWeight: 700, color: 'var(--acc)' }}>
+                                <FormatRupiah amount={r.remaining_amount} />
+                              </td>
+                            </tr>
+                          )
+                        })
+                      ) : (
+                        <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--mute)' }}>Tidak ada piutang</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 

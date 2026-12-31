@@ -65,9 +65,13 @@ async function requireOwner(request?: Request) {
   }
 
   const isOwner = profile.role === 'owner'
-  const isAllowedStatus = profile.approval_status === 'approved' || profile.approval_status === 'pending'
+  const isApprovedOwner = isOwner && profile.approval_status === 'approved'
+  const isPendingSubscribeOwner =
+    isOwner &&
+    profile.approval_status === 'pending' &&
+    profile.registration_path === 'subscribe'
 
-  if (!isOwner || !isAllowedStatus) {
+  if (!isApprovedOwner && !isPendingSubscribeOwner) {
     return {
       response: NextResponse.json(
         { error: 'Fitur ini khusus Owner yang disetujui atau sedang menyelesaikan langganan awal.' },
@@ -75,15 +79,6 @@ async function requireOwner(request?: Request) {
       ),
       user: null,
     }
-  }
-
-  // If pending owner, ensure registration_path is marked as subscribe
-  if (profile.approval_status === 'pending' && profile.registration_path !== 'subscribe') {
-    void adminClient.from('profiles').update({
-      registration_path: 'subscribe',
-      updated_at: new Date().toISOString(),
-    }).eq('id', user.id)
-    profile.registration_path = 'subscribe'
   }
 
   return { response: null, user: { ...user, profile } }
@@ -106,7 +101,7 @@ export async function GET(request: Request) {
         .eq('owner_id', auth.user.id)
         .maybeSingle(),
       admin.from('subscription_payments')
-        .select('id, order_id, plan_name, amount, status, snap_token, snap_url, created_at, paid_at, expires_at')
+        .select('id, order_id, plan_id, plan_name, amount, status, snap_token, snap_url, created_at, paid_at, expires_at')
         .eq('owner_id', auth.user.id)
         .order('created_at', { ascending: false })
         .limit(50),
@@ -127,8 +122,17 @@ export async function GET(request: Request) {
           const config = getMidtransConfig()
           const midtransRes = await fetchMidtransTransactionStatus(latestPending.order_id, config)
           if (midtransRes.ok && midtransRes.data) {
+            const verifiedGross = typeof midtransRes.data.gross_amount === 'string'
+              ? Math.round(Number.parseFloat(midtransRes.data.gross_amount))
+              : Number(midtransRes.data.gross_amount)
             const mapped = mapMidtransStatus(midtransRes.data.transaction_status, midtransRes.data.fraud_status)
-            if (mapped && mapped !== 'pending') {
+            if (
+              mapped &&
+              mapped !== 'pending' &&
+              midtransRes.data.order_id === latestPending.order_id &&
+              Number.isFinite(verifiedGross) &&
+              verifiedGross === latestPending.amount
+            ) {
               await applySubscriptionPayment(admin, {
                 orderId: latestPending.order_id,
                 status: mapped,
@@ -138,7 +142,7 @@ export async function GET(request: Request) {
 
               const [{ data: refreshedPayments }, { data: refreshedSub }] = await Promise.all([
                 admin.from('subscription_payments')
-                  .select('id, order_id, plan_name, amount, status, snap_token, snap_url, created_at, paid_at, expires_at')
+                  .select('id, order_id, plan_id, plan_name, amount, status, snap_token, snap_url, created_at, paid_at, expires_at')
                   .eq('owner_id', auth.user.id)
                   .order('created_at', { ascending: false })
                   .limit(50),
@@ -230,7 +234,13 @@ export async function POST(request: Request) {
       .limit(1)
       .maybeSingle()
 
-    if (recentPayment && recentPayment.snap_token && recentPayment.expires_at) {
+    if (
+      recentPayment &&
+      recentPayment.snap_token &&
+      !recentPayment.snap_token.startsWith('qris:') &&
+      !recentPayment.snap_token.startsWith('va:') &&
+      recentPayment.expires_at
+    ) {
       const diffMs = Date.now() - new Date(recentPayment.created_at).getTime()
       if (diffMs < 15000) {
         return NextResponse.json({
@@ -288,7 +298,7 @@ export async function POST(request: Request) {
 
     // Save phone to profile if it wasn't saved before (especially for Google sign-ups)
     if (customerPhone && !auth.user.profile.phone) {
-      void admin.from('profiles').update({ phone: customerPhone, updated_at: new Date().toISOString() }).eq('id', auth.user.id)
+      await admin.from('profiles').update({ phone: customerPhone, updated_at: new Date().toISOString() }).eq('id', auth.user.id)
     }
 
     // Build Snap transaction payload with complete customer details (Nama, Email, No HP)
@@ -337,6 +347,7 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify(snapPayload),
         cache: 'no-store',
+        signal: AbortSignal.timeout(15_000),
       })
 
       // If Midtrans rejects with 400 because specific payment methods in enabled_payments aren't activated on merchant account, retry with all merchant default methods
@@ -358,6 +369,7 @@ export async function POST(request: Request) {
           },
           body: JSON.stringify(fallbackPayload),
           cache: 'no-store',
+          signal: AbortSignal.timeout(15_000),
         })
       }
     } catch (error) {
@@ -369,7 +381,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Midtrans tidak dapat dijangkau. Silakan coba kembali.' }, { status: 502 })
     }
 
-    const snapResult: unknown = await snapResponse.json()
+    const snapResult: unknown = await snapResponse.json().catch(() => null)
     if (!snapResponse.ok || !snapResult || typeof snapResult !== 'object'
       || typeof (snapResult as Record<string, unknown>).token !== 'string'
       || typeof (snapResult as Record<string, unknown>).redirect_url !== 'string') {

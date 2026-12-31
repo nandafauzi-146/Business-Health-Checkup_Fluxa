@@ -63,8 +63,10 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
       try {
         setLoadingMonth(true)
         const [year, month] = selectedMonth.split('-').map(Number)
-        const startISO = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0)).toISOString()
-        const endISO = new Date(Date.UTC(year, month, 1, 0, 0, 0)).toISOString()
+        const nextMonthYear = month === 12 ? year + 1 : year
+        const nextMonth = month === 12 ? 1 : month + 1
+        const startISO = new Date(`${year}-${String(month).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
+        const endISO = new Date(`${nextMonthYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00+07:00`).toISOString()
 
         const { data, error } = await supabase
           .from('sales')
@@ -157,15 +159,24 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
     }
   }, [selectedSale, voidDialogOpen])
 
-  const filteredSales = sales.filter(s => {
-    const inMonth = s.created_at ? s.created_at.slice(0, 7) === selectedMonth : true
+  const wibMonthFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  })
+
+  const monthSales = sales.filter(s =>
+    s.created_at ? wibMonthFormatter.format(new Date(s.created_at)).slice(0, 7) === selectedMonth : true
+  )
+
+  const filteredSales = monthSales.filter(s => {
     const matchesSearch = s.invoice_number?.toLowerCase().includes(search.toLowerCase()) ||
       s.payment_method?.toLowerCase().includes(search.toLowerCase()) ||
       (s.customer_name && s.customer_name.toLowerCase().includes(search.toLowerCase())) ||
       (s.cashier_name && s.cashier_name.toLowerCase().includes(search.toLowerCase()))
 
     const matchesStatus = statusFilter === 'all' ? true : s.status === statusFilter
-    return inMonth && matchesSearch && matchesStatus
+    return matchesSearch && matchesStatus
   })
 
   const showNotification = (text: string, type: 'ok' | 'bad' = 'ok') => {
@@ -186,9 +197,15 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
 
       if (error) throw error
 
+      const trimmedReason = voidReason.trim()
+      const voidedAtIso = new Date().toISOString()
       showNotification(`Transaksi ${selectedSale.invoice_number} berhasil dibatalkan (void).`, 'ok')
-      setSales(prev => prev.map(s => s.id === selectedSale.id ? { ...s, status: 'voided' } : s))
-      setSelectedSale(prev => prev ? { ...prev, status: 'voided' } : null)
+      setSales(prev => prev.map(s => s.id === selectedSale.id
+        ? { ...s, status: 'voided', void_reason: trimmedReason, voided_at: voidedAtIso }
+        : s))
+      setSelectedSale(prev => prev
+        ? { ...prev, status: 'voided', void_reason: trimmedReason, voided_at: voidedAtIso }
+        : null)
       setVoidDialogOpen(false)
       setVoidReason('')
     } catch (err: unknown) {
@@ -285,7 +302,7 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
         <div className="card" style={{ padding: '14px 16px', borderLeft: '4px solid var(--ok)' }}>
           <div style={{ fontSize: 12, color: 'var(--mute)', fontWeight: 600 }}>Total Transaksi Selesai</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--ink)', marginTop: 4 }}>
-            {sales.filter(s => s.status === 'completed').length} <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--mute)' }}>Transaksi</span>
+            {monthSales.filter(s => s.status === 'completed').length} <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--mute)' }}>Transaksi</span>
           </div>
           <div style={{ fontSize: 11, color: 'var(--mute)', marginTop: 2 }}>Periode {formatMonthIndo(selectedMonth)}</div>
         </div>
@@ -293,7 +310,7 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
         <div className="card" style={{ padding: '14px 16px', borderLeft: '4px solid var(--acc)' }}>
           <div style={{ fontSize: 12, color: 'var(--mute)', fontWeight: 600 }}>Omzet Penjualan Sah</div>
           <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--acc)', marginTop: 4 }}>
-            <FormatRupiah amount={sales.filter(s => s.status === 'completed').reduce((sum, s) => sum + s.final_amount, 0)} />
+            <FormatRupiah amount={monthSales.filter(s => s.status === 'completed').reduce((sum, s) => sum + s.final_amount, 0)} />
           </div>
           <div style={{ fontSize: 11, color: 'var(--mute)', marginTop: 2 }}>Periode {formatMonthIndo(selectedMonth)}</div>
         </div>
@@ -301,16 +318,16 @@ export default function AdminTransactionsClient({ initialSales }: { initialSales
         <div className="card" style={{
           padding: '14px 16px',
           borderLeft: '4px solid var(--bad)',
-          background: sales.some(s => s.status === 'voided') ? 'var(--bads)' : 'var(--panel)'
+          background: monthSales.some(s => s.status === 'voided') ? 'var(--bads)' : 'var(--panel)'
         }}>
           <div style={{ fontSize: 12, color: 'var(--bad)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
             <AlertTriangle size={14} /> Laporan Refund / Void
           </div>
           <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--bad)', marginTop: 4 }}>
-            {sales.filter(s => s.status === 'voided').length} <span style={{ fontSize: 13, fontWeight: 500 }}>Dibatalkan</span>
+            {monthSales.filter(s => s.status === 'voided').length} <span style={{ fontSize: 13, fontWeight: 500 }}>Dibatalkan</span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--mute)', marginTop: 2 }}>
-            Dana ter-refund: <strong style={{ color: 'var(--bad)' }}><FormatRupiah amount={sales.filter(s => s.status === 'voided').reduce((sum, s) => sum + s.final_amount, 0)} /></strong>
+            Dana ter-refund: <strong style={{ color: 'var(--bad)' }}><FormatRupiah amount={monthSales.filter(s => s.status === 'voided').reduce((sum, s) => sum + s.final_amount, 0)} /></strong>
           </div>
         </div>
       </div>

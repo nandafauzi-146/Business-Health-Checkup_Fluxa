@@ -47,11 +47,18 @@ export default function ExpensesClient({
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [sourceFilter, setSourceFilter] = useState<'all' | 'kasir' | 'admin'>('all')
   const [modalOpen, setModalOpen] = useState(false)
+  const getTodayWib = () => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+
   const [formData, setFormData] = useState({
     category_id: categories[0]?.id || '',
     amount: '',
     description: '',
-    expense_date: new Date().toISOString().split('T')[0]
+    expense_date: getTodayWib()
   })
   const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; expense: Expense | null }>({
     isOpen: false,
@@ -86,12 +93,9 @@ export default function ExpensesClient({
 
   const totalExpense = expenses.reduce((acc, curr) => acc + curr.amount, 0)
 
+  const currentWibMonth = getTodayWib().slice(0, 7)
   const thisMonthExpenses = expenses
-    .filter(e => {
-      const d = new Date(e.expense_date)
-      const now = new Date()
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
-    })
+    .filter(e => (e.expense_date || '').slice(0, 7) === currentWibMonth)
     .reduce((acc, curr) => acc + curr.amount, 0)
 
   const filtered = expenses.filter(e => {
@@ -476,8 +480,8 @@ export default function ExpensesClient({
                     ? exp.description.replace(/^\[Shift Operasional\]\s*/i, '').replace(/\s*\[Dicatat oleh:[^\]]*\]/i, '').trim()
                     : 'Tidak ada keterangan'
                   const createdDate = exp.created_at ? new Date(exp.created_at) : new Date(exp.expense_date)
-                  const dateFormatted = createdDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
-                  const timeFormatted = exp.created_at ? createdDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB' : 'Waktu tidak tersedia'
+                  const dateFormatted = createdDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
+                  const timeFormatted = exp.created_at ? createdDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB' : 'Waktu tidak tersedia'
 
                   return (
                     <tr key={exp.id}>

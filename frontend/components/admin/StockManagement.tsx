@@ -94,7 +94,7 @@ export default function StockManagementClient({
 
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedProduct || adjustQty === 0) return
+    if (!selectedProduct || adjustQty < 0 || (adjustType !== 'adjustment' && adjustQty === 0)) return
 
     setIsSubmitting(true)
     try {
@@ -114,11 +114,20 @@ export default function StockManagementClient({
 
       setProducts(prev => prev.map(p => p.id === selectedProduct.id ? { ...p, stock: finalStock } : p))
 
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('fluxa_products_updated'))
+        try {
+          window.localStorage.setItem('fluxa_products_updated', String(Date.now()))
+        } catch {
+          // ignore storage errors
+        }
+      }
+
       const newMovementItem: StockMovement = {
         id: Math.random().toString(),
         created_at: new Date().toISOString(),
         type: adjustType,
-        quantity: adjustType === 'in' ? adjustQty : adjustType === 'out' ? -adjustQty : adjustQty,
+        quantity: adjustType === 'in' ? adjustQty : adjustType === 'out' ? -adjustQty : finalStock - selectedProduct.stock,
         previous_stock: selectedProduct.stock,
         current_stock: finalStock,
         note: adjustNote.trim() || (adjustType === 'in' ? 'Restock barang masuk' : adjustType === 'out' ? 'Barang keluar / rusak' : 'Koreksi opname fisik'),
@@ -581,7 +590,7 @@ export default function StockManagementClient({
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={isSubmitting || adjustQty === 0}
+                  disabled={isSubmitting || adjustQty < 0 || (adjustType !== 'adjustment' && adjustQty === 0)}
                 >
                   <Check size={15} /> {isSubmitting ? 'Memproses...' : 'Simpan Perubahan Stok'}
                 </button>

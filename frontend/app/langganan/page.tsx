@@ -3,17 +3,16 @@ import { redirect } from 'next/navigation'
 /**
  * Backward-compatibility redirect.
  * The canonical subscription page now lives at /owner/langganan.
- * Any old bookmarks, links, or external references to /langganan
- * will land here and be redirected to the new route, preserving
- * all query parameters (onboard, planId, etc.).
+ * Preserves all query parameters (onboard, planId, etc.).
  */
-export default function LanggananRedirectPage({
+export default async function LanggananRedirectPage({
   searchParams,
 }: {
-  searchParams: Record<string, string | string[] | undefined>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
+  const resolved = await searchParams
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(searchParams)) {
+  for (const [key, value] of Object.entries(resolved)) {
     if (Array.isArray(value)) {
       value.forEach((v) => params.append(key, v))
     } else if (value !== undefined) {

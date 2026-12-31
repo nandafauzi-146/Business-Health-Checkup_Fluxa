@@ -1,12 +1,15 @@
 'use client'
 
 import useSWR from 'swr'
+import { createClient } from '@/lib/supabase/client'
 
 export interface RefundRequest {
   id: string
   sale_id: string
   status: 'pending' | 'approved' | 'rejected'
   reason: string
+  reject_note?: string | null
+  reviewed_at?: string | null
   created_at: string
   sale: {
     invoice_number: string
@@ -25,10 +28,23 @@ interface RefundRequestsResponse {
 }
 
 async function fetchRefundRequests(url: string): Promise<RefundRequestsResponse> {
-  const response = await fetch(url, { cache: 'no-store' })
-  const result = await response.json() as RefundRequestsResponse & { error?: string }
-  if (!response.ok || !Array.isArray(result.requests)) {
-    throw new Error(result.error || 'Pengajuan refund belum dapat dimuat.')
+  let response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' })
+
+  if (response.status === 401) {
+    const { data, error } = await createClient().auth.refreshSession()
+    if (!error && data.session) {
+      response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' })
+    }
+  }
+
+  let result: (RefundRequestsResponse & { error?: string }) | null = null
+  try {
+    result = await response.json() as RefundRequestsResponse & { error?: string }
+  } catch {
+    result = null
+  }
+  if (!response.ok || !result || !Array.isArray(result.requests)) {
+    throw new Error(result?.error || 'Pengajuan refund belum dapat dimuat.')
   }
   return result
 }

@@ -1,5 +1,3 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import defaultContent from '@/content/landing-default.json'
 import { getSuperAdminServiceClient } from '@/lib/supabase/super-admin'
 
@@ -102,16 +100,28 @@ export interface LandingCMSContent {
   updatedBy?: string
 }
 
-const CUSTOM_FILE_PATH = path.join(process.cwd(), 'content', 'landing-content.json')
-
 export function getDefaultLandingContent(): LandingCMSContent {
   return JSON.parse(JSON.stringify(defaultContent)) as LandingCMSContent
+}
+
+function pickAllowedCMSFields(raw: Record<string, unknown>): Partial<LandingCMSContent> {
+  const allowed: Partial<LandingCMSContent> = {}
+  if (raw.hero && typeof raw.hero === 'object') allowed.hero = raw.hero as HeroContent
+  if (Array.isArray(raw.features)) allowed.features = raw.features as FeatureItem[]
+  if (raw.aiInsight && typeof raw.aiInsight === 'object') allowed.aiInsight = raw.aiInsight as AIInsightContent
+  if (Array.isArray(raw.steps)) allowed.steps = raw.steps as StepItem[]
+  if (raw.contact && typeof raw.contact === 'object') allowed.contact = raw.contact as ContactContent
+  if (raw.trialBanner && typeof raw.trialBanner === 'object') allowed.trialBanner = raw.trialBanner as TrialBannerContent
+  if (raw.pricing && typeof raw.pricing === 'object') allowed.pricing = raw.pricing as PricingSectionContent
+  if (Array.isArray(raw.faqs)) allowed.faqs = raw.faqs as FAQItem[]
+  if (raw.footer && typeof raw.footer === 'object') allowed.footer = raw.footer as FooterContent
+  return allowed
 }
 
 export async function getLandingCMSContent(): Promise<LandingCMSContent> {
   const fallback = getDefaultLandingContent()
 
-  // 1. Try reading from Supabase
+  // 1. Read authoritative CMS content from Supabase (whitelisting only public fields)
   try {
     const admin = getSuperAdminServiceClient()
     const { data, error } = await admin
@@ -123,30 +133,16 @@ export async function getLandingCMSContent(): Promise<LandingCMSContent> {
     if (!error && data?.content && typeof data.content === 'object') {
       return {
         ...fallback,
-        ...(data.content as Record<string, unknown>),
+        ...pickAllowedCMSFields(data.content as Record<string, unknown>),
         updatedAt: data.updated_at,
         updatedBy: data.updated_by,
-      } as LandingCMSContent
-    }
-  } catch (err) {
-    // Database query failed (table may not exist yet) - fallback to local storage
-  }
-
-  // 2. Try reading from local customized JSON file
-  try {
-    if (fs.existsSync(CUSTOM_FILE_PATH)) {
-      const raw = fs.readFileSync(CUSTOM_FILE_PATH, 'utf-8')
-      const parsed = JSON.parse(raw) as Partial<LandingCMSContent>
-      return {
-        ...fallback,
-        ...parsed,
       }
     }
-  } catch (err) {
-    console.error('Failed to read local landing-content.json:', err)
+  } catch {
+    // Fallback to static default if database unavailable
   }
 
-  // 3. Fallback to factory default
+  // 2. Fallback to factory default (avoid reading mutable disk JSON on serverless)
   return fallback
 }
 
@@ -154,22 +150,14 @@ export async function saveLandingCMSContent(
   content: LandingCMSContent,
   userId?: string | null
 ): Promise<{ success: boolean; data: LandingCMSContent; error?: string }> {
-  const payload = {
-    ...content,
+  const cleanFields = pickAllowedCMSFields(content as unknown as Record<string, unknown>)
+  const payload: LandingCMSContent = {
+    ...getDefaultLandingContent(),
+    ...cleanFields,
     updatedAt: new Date().toISOString(),
     updatedBy: userId || 'super_admin',
   }
 
-  // Save to disk first for immediate durability
-  try {
-    const dir = path.dirname(CUSTOM_FILE_PATH)
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(CUSTOM_FILE_PATH, JSON.stringify(payload, null, 2), 'utf-8')
-  } catch (diskErr) {
-    console.warn('Warning: Could not save CMS content to disk:', diskErr)
-  }
-
-  // Try saving to Supabase if table is available
   try {
     const admin = getSuperAdminServiceClient()
     const { error } = await admin
@@ -182,13 +170,15 @@ export async function saveLandingCMSContent(
       })
 
     if (error) {
-      console.warn('Supabase landing_cms_content upsert note (using local fallback):', error.message)
+      console.error('Supabase landing_cms_content upsert error:', error.message)
+      return { success: false, data: payload, error: 'Gagal menyimpan konten CMS ke database.' }
     }
-  } catch (dbErr) {
-    console.warn('Supabase landing_cms_content connection error (using local fallback):', dbErr)
-  }
 
-  return { success: true, data: payload }
+    return { success: true, data: payload }
+  } catch (dbErr) {
+    console.error('Supabase landing_cms_content connection error:', dbErr)
+    return { success: false, data: payload, error: 'Koneksi ke database CMS gagal.' }
+  }
 }
 
 export async function resetLandingCMSContent(

@@ -1,20 +1,14 @@
 /**
  * /api/admin/debt-receivables
  * API route untuk operasi Hutang & Piutang Usaha (supplier_payables).
- * Menggunakan service client agar business_id dapat disisipkan secara server-side
- * dan tidak tergantung pada RLS client-side yang memerlukan business_id dari pengguna.
+ * Membuat catatan menggunakan sesi pengguna agar RLS membatasi data ke bisnis pengguna.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
+import { getSupabaseAdminClient } from '@backend/index'
 
 function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !serviceKey) throw new Error('Konfigurasi Supabase server belum lengkap.')
-  return createSupabaseAdminClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+  return getSupabaseAdminClient()
 }
 /**
  * Memvalidasi sesi dan mengembalikan user + profile + business_id.
@@ -36,7 +30,10 @@ async function requireAdminOrOwner() {
   if (!profile || profile.approval_status !== 'approved') return null
   if (!['admin', 'owner'].includes(profile.role)) return null
 
-  return { user, profile }
+  const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+  if (accessErr || !hasAccess) return null
+
+  return { user, profile, supabase }
 }
 
 // ---------------------------------------------------------------------------
@@ -59,7 +56,24 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const body = await req.json()
+    let body: {
+      party_name?: string
+      type?: string
+      category?: string
+      description?: string
+      total_amount?: number | string
+      due_date?: string | null
+      note?: string | null
+    }
+    try {
+      const parsed = await req.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Format data tidak valid.' }, { status: 400 })
+      }
+      body = parsed
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
     const {
       party_name,
       type,
@@ -85,8 +99,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Nominal harus berupa angka lebih dari 0.' }, { status: 400 })
     }
 
-    const admin = getServiceClient()
-    const { data: inserted, error } = await admin
+    const { data: inserted, error } = await auth.supabase
       .from('supplier_payables')
       .insert({
         supplier_name: party_name.trim(),
@@ -136,7 +149,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 })
     }
 
-    const body = await req.json() as {
+    let body: {
       id?: unknown
       party_name?: unknown
       type?: unknown
@@ -145,6 +158,15 @@ export async function PATCH(req: NextRequest) {
       total_amount?: unknown
       due_date?: unknown
       note?: unknown
+    }
+    try {
+      const parsed = await req.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Format data tidak valid.' }, { status: 400 })
+      }
+      body = parsed
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
     if (typeof body.id !== 'string' || !body.id.trim()) {
       return NextResponse.json({ error: 'ID hutang/piutang tidak valid.' }, { status: 400 })
@@ -251,7 +273,16 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Akun belum terhubung ke data bisnis.' }, { status: 422 })
     }
 
-    const body = await req.json() as { id?: unknown }
+    let body: { id?: unknown }
+    try {
+      const parsed = await req.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Format data tidak valid.' }, { status: 400 })
+      }
+      body = parsed
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
     if (typeof body.id !== 'string' || !body.id.trim()) {
       return NextResponse.json({ error: 'ID hutang/piutang tidak valid.' }, { status: 400 })
     }

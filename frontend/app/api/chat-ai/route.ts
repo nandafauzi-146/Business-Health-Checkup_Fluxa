@@ -1,46 +1,51 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
-import { buildChatContextBlock, generateAiChatReply, BusinessChatContext, ChatMessage } from '@intelligence/index'
+import { buildChatContextBlock, generateAiChatReply, ChatMessage } from '@intelligence/index'
 import { fetchBusinessFinancialContext } from '@backend/index'
+
+export const maxDuration = 30
+
+const CHAT_WINDOW_MS = 60 * 1000
+const CHAT_MAX_REQUESTS = 20
+const MAX_TOTAL_CHARS = 16_000
+const chatRateLog = new Map<string, number[]>()
+
+function isChatRateLimited(userId: string): boolean {
+  const now = Date.now()
+  if (chatRateLog.size > 500) {
+    for (const [k, list] of chatRateLog.entries()) {
+      const fresh = list.filter((ts) => now - ts < CHAT_WINDOW_MS)
+      if (fresh.length === 0) chatRateLog.delete(k)
+      else chatRateLog.set(k, fresh)
+    }
+  }
+  const timestamps = (chatRateLog.get(userId) ?? []).filter((ts) => now - ts < CHAT_WINDOW_MS)
+  if (timestamps.length >= CHAT_MAX_REQUESTS) {
+    chatRateLog.set(userId, timestamps)
+    return true
+  }
+  timestamps.push(now)
+  chatRateLog.set(userId, timestamps)
+  return false
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const body: unknown = await req.json()
-    if (!body || typeof body !== 'object' || !Array.isArray((body as { messages?: unknown }).messages)) {
-      return NextResponse.json({ error: 'Format pesan tidak valid' }, { status: 400 })
-    }
-    const messages = (body as { messages: unknown[] }).messages
-    if (
-      messages.length === 0 ||
-      messages.length > 20 ||
-      messages.some(message =>
-        !message || typeof message !== 'object' ||
-        !['user', 'assistant'].includes(String((message as { role?: unknown }).role)) ||
-        typeof (message as { content?: unknown }).content !== 'string' ||
-        !(message as { content: string }).content.trim() ||
-        (message as { content: string }).content.length > 4000
-      ) ||
-      (messages[messages.length - 1] as { role?: string }).role !== 'user'
-    ) {
-      return NextResponse.json({ error: 'Pesan tidak valid atau melebihi batas percakapan.' }, { status: 400 })
-    }
-    const validMessages = messages as { role: 'user' | 'assistant'; content: string }[]
-
-    // Fetch business context from DB
+    // 1. Autentikasi & otorisasi SEBELUM parsing body JSON
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Silakan login.' }, { status: 401 })
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('full_name, role, approval_status')
+      .select('full_name, role, approval_status, business_id')
       .eq('id', user.id)
       .single()
-    if (profileError || profile?.role !== 'owner' || profile.approval_status !== 'approved') {
+    if (profileError || profile?.role !== 'owner' || profile.approval_status !== 'approved' || !profile.business_id) {
       return NextResponse.json({ error: 'Fitur ini hanya tersedia untuk Owner yang disetujui.' }, { status: 403 })
     }
 
-    // Exclude AI Agent from free trial: require active paid subscription
+    // Require active paid subscription for FluxAI Advisor
     const { data: subscription } = await supabase
       .from('subscriptions')
       .select('status, current_period_end')
@@ -62,22 +67,64 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    if (isChatRateLimited(user.id)) {
+      return NextResponse.json(
+        { error: 'Terlalu banyak pesan dalam waktu singkat. Silakan tunggu 1 menit sebelum mengirim pesan lagi.' },
+        { status: 429 }
+      )
+    }
+
+    // 2. Parsing & validasi ketat pesan
+    let body: unknown
+    try {
+      body = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
+    }
+
+    if (!body || typeof body !== 'object' || !Array.isArray((body as { messages?: unknown }).messages)) {
+      return NextResponse.json({ error: 'Format pesan tidak valid' }, { status: 400 })
+    }
+    const messages = (body as { messages: unknown[] }).messages
+    if (
+      messages.length === 0 ||
+      messages.length > 20 ||
+      messages.some((message) =>
+        !message || typeof message !== 'object' ||
+        !['user', 'assistant'].includes(String((message as { role?: unknown }).role)) ||
+        typeof (message as { content?: unknown }).content !== 'string' ||
+        !(message as { content: string }).content.trim() ||
+        (message as { content: string }).content.length > 4000
+      ) ||
+      (messages[0] as { role?: string }).role !== 'user' ||
+      (messages[messages.length - 1] as { role?: string }).role !== 'user'
+    ) {
+      return NextResponse.json({ error: 'Pesan tidak valid atau melebihi batas percakapan.' }, { status: 400 })
+    }
+
+    const validMessages = messages as ChatMessage[]
+    const totalChars = validMessages.reduce((sum, m) => sum + m.content.length, 0)
+    if (totalChars > MAX_TOTAL_CHARS) {
+      return NextResponse.json({ error: 'Total panjang riwayat percakapan melebihi batas.' }, { status: 400 })
+    }
+
+    // 3. Tarik konteks finansial yang terisolasi ketat ke business_id Owner ini
     const ctx = await fetchBusinessFinancialContext(supabase, {
+      businessId: profile.business_id,
       ownerName: profile.full_name || 'Pemilik',
     })
 
     const contextBlock = buildChatContextBlock(ctx)
     try {
-      const result = await generateAiChatReply(validMessages as ChatMessage[], contextBlock)
+      const result = await generateAiChatReply(validMessages, contextBlock)
       return NextResponse.json(result)
-    } catch (aiErr: any) {
+    } catch (aiErr: unknown) {
       return NextResponse.json(
-        { error: aiErr?.message || 'Layanan AI saat ini tidak tersedia. Coba lagi nanti.' },
+        { error: aiErr instanceof Error ? aiErr.message : 'Layanan AI saat ini tidak tersedia. Coba lagi nanti.' },
         { status: 503 }
       )
     }
-
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Chat AI route error:', err)
     return NextResponse.json({ error: 'Layanan AI belum dapat memproses permintaan. Silakan coba lagi.' }, { status: 500 })
   }

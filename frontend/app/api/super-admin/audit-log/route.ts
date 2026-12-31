@@ -11,7 +11,10 @@ function dateFilter(value: string | null, end = false) {
 }
 
 function csvCell(value: unknown) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '')
+  let text = typeof value === 'string' ? value : JSON.stringify(value ?? '')
+  if (/^[\s]*[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`
+  }
   return `"${text.replaceAll('"', '""')}"`
 }
 
@@ -49,8 +52,8 @@ export async function GET(request: Request) {
 
     const eligibleActorIds = (eligibleActors ?? []).map((a) => a.id)
 
-    // If search was specified or in activity scope and no matching actors found
-    if (category === 'activity' && eligibleActorIds.length === 0) {
+    // If search was specified (any category) or in activity scope and no matching actors found
+    if ((category === 'activity' || Boolean(actorSearch)) && eligibleActorIds.length === 0) {
       if (params.get('format') === 'csv') {
         return new Response('\uFEFFWaktu,Aktor,Role,Tindakan,Objek,ID Objek,IP,Sebelum,Sesudah\r\n', {
           headers: {
