@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
 import DynamicTitle from "@/components/layout/DynamicTitle";
+import { PRODUCTION_SITE_URL } from "@/lib/site-url";
 import Script from "next/script";
 import "./globals.css";
 
@@ -11,11 +12,19 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(PRODUCTION_SITE_URL),
   title: "Fluxa | Kasir & Analisis Kesehatan Bisnis",
   description: "Sistem kasir (POS) terintegrasi dengan analisis kesehatan bisnis berbasis AI untuk UMKM. Setiap transaksi otomatis membentuk rapor finansial yang terarah.",
   icons: {
     icon: "/Fluxa-Logo.webp",
     apple: "/Fluxa-Logo.webp",
+  },
+  openGraph: {
+    title: "Fluxa | Kasir & Analisis Kesehatan Bisnis",
+    description: "Sistem kasir (POS) terintegrasi dengan analisis kesehatan bisnis berbasis AI untuk UMKM. Setiap transaksi otomatis membentuk rapor finansial yang terarah.",
+    type: "website",
+    locale: "id_ID",
+    siteName: "Fluxa",
   },
 };
 

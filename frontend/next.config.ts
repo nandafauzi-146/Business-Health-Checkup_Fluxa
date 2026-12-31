@@ -10,11 +10,11 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""} https://app.midtrans.com https://app.sandbox.midtrans.com`,
+      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""} https://app.midtrans.com https://app.sandbox.midtrans.com https://challenges.cloudflare.com`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://*.supabase.co https://api.midtrans.com https://api.sandbox.midtrans.com",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.midtrans.com https://api.sandbox.midtrans.com",
-      "frame-src https://app.midtrans.com https://app.sandbox.midtrans.com",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.midtrans.com https://api.sandbox.midtrans.com https://challenges.cloudflare.com",
+      "frame-src https://app.midtrans.com https://app.sandbox.midtrans.com https://challenges.cloudflare.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -49,7 +49,7 @@ const nextConfig: NextConfig = {
   // Strict mode for catching bugs early
   reactStrictMode: true,
 
-  allowedDevOrigins: ["192.168.56.1"],
+  ...(process.env.NODE_ENV === "development" ? { allowedDevOrigins: ["192.168.56.1"] } : {}),
 
   async rewrites() {
     return [

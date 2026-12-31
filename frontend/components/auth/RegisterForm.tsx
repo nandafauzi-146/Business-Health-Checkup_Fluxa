@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState, useEffect, type FormEvent } from 'react'
+import { useState, useEffect, useCallback, type FormEvent } from 'react'
 import Image from 'next/image'
 import {
   ArrowLeft,
@@ -26,6 +26,7 @@ import { createClient } from '@/lib/supabase/client'
 import { getAbsoluteUrl } from '@/lib/site-url'
 import { AnimatedBackground, AuthIntro, useAuthIntro } from './AuthVisuals'
 import TermsModal from '@/components/legal/TermsModal'
+import TurnstileWidget from './TurnstileWidget'
 
 declare global {
   interface Window {
@@ -140,6 +141,8 @@ export default function RegisterForm({
   const [step, setStep] = useState<RegisterStep>(initialStep)
   const [agreedTerms, setAgreedTerms] = useState(false)
   const [showTermsModal, setShowTermsModal] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0)
   const [plans, setPlans] = useState<PlanItem[]>([])
   const [loadingPlans, setLoadingPlans] = useState(false)
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
@@ -166,11 +169,34 @@ export default function RegisterForm({
 
   const clearError = () => setError('')
 
+  const handleTurnstileVerify = useCallback((token: string) => {
+    setTurnstileToken(token)
+    setError((prev) => (prev.includes('verifikasi keamanan') ? '' : prev))
+  }, [])
+
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken('')
+  }, [])
+
+  const handleTurnstileError = useCallback(() => {
+    setTurnstileToken('')
+    setError('Widget verifikasi keamanan gagal dimuat. Muat ulang halaman atau coba lagi.')
+  }, [])
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken('')
+    setTurnstileResetSignal((n) => n + 1)
+  }, [])
+
   async function handleGoogleSignUp() {
     clearError()
 
     if (!agreedTerms) {
       setError('Harap membaca dan menyetujui Syarat dan Ketentuan Layanan Fluxa sebelum mendaftar.')
+      return
+    }
+    if (!turnstileToken) {
+      setError('Harap selesaikan verifikasi keamanan terlebih dahulu.')
       return
     }
 
@@ -222,6 +248,11 @@ export default function RegisterForm({
 
     if (!agreedTerms) {
       setError('Harap membaca dan menyetujui Syarat dan Ketentuan Layanan Fluxa untuk melanjutkan.')
+      return false
+    }
+
+    if (!turnstileToken) {
+      setError('Harap selesaikan verifikasi keamanan terlebih dahulu.')
       return false
     }
 
@@ -290,13 +321,20 @@ export default function RegisterForm({
             phone: phone.trim() || null,
             password,
             registration_path: 'subscribe',
+            turnstileToken,
           }),
         })
 
-        const result: { error?: string; success?: boolean; registrationPath?: string } =
+        const result: { error?: string; success?: boolean; registrationPath?: string; turnstileError?: boolean } =
           await response.json().catch(() => ({}))
 
         if (!response.ok) {
+          if (result.turnstileError) {
+            resetTurnstile()
+            setStep('form')
+            setError(result.error || 'Verifikasi keamanan gagal. Silakan ulangi.')
+            return
+          }
           const errMsg = String(result?.error || '').toLowerCase()
           if (!errMsg.includes('terdaftar') && !errMsg.includes('already registered')) {
             throw new Error(result.error || 'Pendaftaran belum dapat diproses.')
@@ -421,13 +459,20 @@ export default function RegisterForm({
           phone: phone.trim() || null,
           password,
           registration_path: path,
+          turnstileToken,
         }),
       })
 
-      const result: { error?: string; success?: boolean; registrationPath?: string } =
+      const result: { error?: string; success?: boolean; registrationPath?: string; turnstileError?: boolean } =
         await response.json().catch(() => ({}))
 
       if (!response.ok) {
+        if (result.turnstileError) {
+          resetTurnstile()
+          setStep('form')
+          setError(result.error || 'Verifikasi keamanan gagal. Silakan ulangi.')
+          return
+        }
         throw new Error(result.error || 'Pendaftaran belum dapat diproses.')
       }
 
@@ -960,6 +1005,15 @@ export default function RegisterForm({
                 </span>
               </label>
             </div>
+
+            <TurnstileWidget
+              action="register"
+              onVerify={handleTurnstileVerify}
+              onExpire={handleTurnstileExpire}
+              onError={handleTurnstileError}
+              resetSignal={turnstileResetSignal}
+              disabled={loading || googleLoading}
+            />
 
             {error && <p className="login-feedback login-feedback-error" role="alert">{error}</p>}
             <button className="login-submit register-submit login-stagger" type="submit" disabled={loading}>

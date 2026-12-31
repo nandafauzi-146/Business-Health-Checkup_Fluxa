@@ -29,6 +29,7 @@ const calc = await import('../intelligence/services/business-health/calculator.t
 const cs = await import('../intelligence/ai/customer-service.ts')
 const siteUrl = await import('../frontend/lib/site-url.ts')
 const gemini = await import('../intelligence/ai/gemini.ts')
+const turnstile = await import('../frontend/lib/turnstile.ts')
 
 // GF(256) helpers to verify Reed-Solomon codeword syndromes independently
 const GF_EXP = new Uint8Array(512)
@@ -390,5 +391,39 @@ describe('Deep Backend Audit Hardening Regressions', () => {
       gemini.resolveGeminiEndpoint('gemini-2.5-flash'),
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
     )
+  })
+
+  it('enforces Turnstile secret fail-closed in production and rejects invalid tokens', async () => {
+    assert.equal(turnstile.getTurnstileSecretKey({ NODE_ENV: 'production' }), null)
+    assert.equal(turnstile.isTurnstileTestKey(turnstile.TURNSTILE_DEV_TEST_SITE_KEY), true)
+    assert.equal(turnstile.isTurnstileTestKey(turnstile.TURNSTILE_DEV_TEST_SECRET_KEY), true)
+    assert.equal(turnstile.isTurnstileTestKey('0x4AAAAAAA-live-key'), false)
+    assert.equal(
+      turnstile.getTurnstileSecretKey({
+        NODE_ENV: 'production',
+        TURNSTILE_SECRET_KEY: turnstile.TURNSTILE_DEV_TEST_SECRET_KEY,
+      }),
+      null,
+    )
+    assert.equal(
+      turnstile.getTurnstileSecretKey({ NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'live-secret' }),
+      'live-secret',
+    )
+    assert.equal(
+      turnstile.getTurnstileSecretKey({ NODE_ENV: 'development' }),
+      turnstile.TURNSTILE_DEV_TEST_SECRET_KEY,
+    )
+
+    const emptyRes = await turnstile.verifyTurnstileToken('')
+    assert.equal(emptyRes.ok, false)
+    assert.equal(emptyRes.ok === false && emptyRes.status, 400)
+
+    const nonStringRes = await turnstile.verifyTurnstileToken(12345)
+    assert.equal(nonStringRes.ok, false)
+    assert.equal(nonStringRes.ok === false && nonStringRes.status, 400)
+
+    const oversizedRes = await turnstile.verifyTurnstileToken('x'.repeat(2049))
+    assert.equal(oversizedRes.ok, false)
+    assert.equal(oversizedRes.ok === false && oversizedRes.status, 400)
   })
 })

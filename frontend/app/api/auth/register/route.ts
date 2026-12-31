@@ -1,21 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getSupabaseAdminClient } from '@backend/index'
+import { extractClientIp, verifyTurnstileToken } from '@/lib/turnstile'
 
 const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX_REQUESTS = 5
 const MAX_BODY_BYTES = 8 * 1024
 const registerRateStore = new Map<string, number[]>()
-
-function extractClientIp(request: Request): string {
-  const vercelIp = request.headers.get('x-vercel-forwarded-for')?.split(',').pop()?.trim()
-  if (vercelIp) return vercelIp
-  const cfIp = request.headers.get('cf-connecting-ip')?.trim()
-  if (cfIp) return cfIp
-  const realIp = request.headers.get('x-real-ip')?.trim()
-  if (realIp) return realIp
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',').pop()?.trim()
-  return forwarded || 'unknown-client'
-}
 
 function isRegisterRateLimited(ip: string): boolean {
   const now = Date.now()
@@ -122,7 +112,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Data pendaftaran tidak valid.' }, { status: 400 })
     }
 
-    const { full_name, email, password, phone, registration_path } = body as Record<string, unknown>
+    const { full_name, email, password, phone, registration_path, turnstileToken } = body as Record<string, unknown>
     if (typeof full_name !== 'string' || full_name.trim().length < 2 || full_name.trim().length > 120) {
       return NextResponse.json({ error: 'Nama harus diisi (2–120 karakter).' }, { status: 400 })
     }
@@ -142,6 +132,17 @@ export async function POST(request: Request) {
     }
     if (phone !== undefined && phone !== null && (typeof phone !== 'string' || phone.length > 32)) {
       return NextResponse.json({ error: 'Nomor telepon tidak valid.' }, { status: 400 })
+    }
+
+    const verification = await verifyTurnstileToken(turnstileToken, {
+      remoteIp: clientIp,
+      expectedAction: 'register',
+    })
+    if (!verification.ok) {
+      return NextResponse.json(
+        { error: verification.error, turnstileError: true },
+        { status: verification.status },
+      )
     }
 
     const validPath: 'subscribe' | 'trial' =

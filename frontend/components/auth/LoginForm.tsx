@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -17,13 +17,8 @@ import {
   ShoppingCart,
   Sparkles,
 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-import type { UserRole } from '@/lib/supabase/types'
 import { AnimatedBackground, AuthIntro, useAuthIntro } from './AuthVisuals'
-
-function isUserRole(role: unknown): role is UserRole {
-  return role === 'kasir' || role === 'admin' || role === 'owner' || role === 'super_admin'
-}
+import TurnstileWidget from './TurnstileWidget'
 
 function FeatureHighlights() {
   const features = [
@@ -51,18 +46,33 @@ export default function LoginForm({ registrationStatus }: { registrationStatus?:
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [errorField, setErrorField] = useState<'email' | 'password' | 'credentials' | null>(null)
   const [success, setSuccess] = useState('')
   const router = useRouter()
-  const supabase = createClient()
 
-  const clearFeedback = () => {
+  const clearFeedback = useCallback(() => {
     setError('')
     setErrorField(null)
     setSuccess('')
-  }
+  }, [])
+
+  const handleTurnstileVerify = useCallback((token: string) => {
+    setTurnstileToken(token)
+    setError((prev) => (prev.includes('verifikasi keamanan') ? '' : prev))
+  }, [])
+
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken('')
+  }, [])
+
+  const handleTurnstileError = useCallback(() => {
+    setTurnstileToken('')
+    setError('Widget verifikasi keamanan gagal dimuat. Muat ulang halaman atau coba lagi.')
+  }, [])
 
   const focusField = (field: 'email' | 'password') => {
     if (field === 'email') {
@@ -93,111 +103,56 @@ export default function LoginForm({ registrationStatus }: { registrationStatus?:
       focusField('password')
       return
     }
+    if (!turnstileToken) {
+      setError('Harap selesaikan verifikasi keamanan terlebih dahulu.')
+      setSuccess('')
+      return
+    }
 
     setLoading(true)
     clearFeedback()
 
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
-        password,
-      })
-
-      if (signInError) {
-        setError('Email atau kata sandi tidak valid. Coba lagi.')
-        setErrorField('credentials')
-        return
-      }
-
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser()
-
-      if (userError || !user) {
-        setError('Sesi login tidak dapat diverifikasi. Silakan coba lagi.')
-        return
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('role, approval_status, registration_path')
-        .eq('id', user.id)
-        .single()
-
-      if (profileError || !profile) {
-        console.error('Profile query error:', profileError)
-        console.error('User ID:', user.id)
-        console.error('Profile data:', profile)
-
-        await supabase.auth.signOut()
-
-        if (profileError?.message?.includes('approval_status')) {
-          setError('Sistem persetujuan belum siap. Minta administrator menerapkan migrasi database terbaru, lalu coba masuk kembali.')
-        } else {
-          setError('Profil akses akun tidak dapat dibaca. Pastikan profil akun tersedia dan hubungi administrator.')
-        }
-
-        return
-      }
-
-      if (
-        profile.role === 'owner' &&
-        profile.approval_status === 'pending' &&
-        profile.registration_path === 'subscribe'
-      ) {
-        setSuccess('Login berhasil. Mengarahkan Anda ke pembayaran langganan...')
-        router.replace('/owner/langganan?onboard=1')
-        router.refresh()
-        return
-      }
-
-      if (profile.approval_status !== 'approved') {
-        await supabase.auth.signOut()
-
-        if (profile.approval_status === 'pending') {
-          setError('Akun kamu masih menunggu persetujuan Super Admin. Trial 7 hari dimulai setelah akun disetujui.')
-        } else if (profile.approval_status === 'rejected') {
-          setError('Pendaftaran akun kamu ditolak. Hubungi administrator.')
-        } else {
-          setError('Status persetujuan akun tidak valid. Hubungi administrator.')
-        }
-
-        return
-      }
-
-
-      const destinations: Record<UserRole, string> = {
-        kasir: '/kasir',
-        admin: '/admin',
-        owner: '/owner',
-        super_admin: '/super-admin',
-      }
-
-      if (!isUserRole(profile.role)) {
-        const { error: signOutError } = await supabase.auth.signOut()
-        if (signOutError) console.error('Unable to sign out an account with an unsupported role.', signOutError)
-        setError('Peran akun belum dikenali. Hubungi administrator.')
-        return
-      }
-
-      const defaultDestination = destinations[profile.role]
       const rawRedirect = typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search).get('redirect')
         : null
-      const isSafeRelative = Boolean(
-        rawRedirect &&
-        rawRedirect.startsWith('/') &&
-        !rawRedirect.startsWith('//') &&
-        (rawRedirect.startsWith(defaultDestination) ||
-          (profile.role === 'owner' && rawRedirect.startsWith('/langganan')))
-      )
-      const destination = isSafeRelative && rawRedirect ? rawRedirect : defaultDestination
-      setSuccess('Login berhasil. Mengarahkan Anda ke Fluxa...')
-      router.replace(destination)
+
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: normalizedEmail,
+          password,
+          turnstileToken,
+          redirect: rawRedirect,
+        }),
+      })
+
+      const data = (await response.json().catch(() => ({}))) as {
+        success?: boolean
+        redirectTo?: string
+        message?: string
+        error?: string
+        turnstileError?: boolean
+      }
+
+      if (!response.ok || !data.success || !data.redirectTo) {
+        setError(data.error || 'Email atau kata sandi tidak valid. Coba lagi.')
+        if (response.status === 401) {
+          setErrorField('credentials')
+        }
+        setTurnstileToken('')
+        setTurnstileResetSignal((n) => n + 1)
+        return
+      }
+
+      setSuccess(data.message || 'Login berhasil. Mengarahkan Anda ke Fluxa...')
+      router.replace(data.redirectTo)
       router.refresh()
     } catch {
       setError('Terjadi kendala saat menghubungkan ke layanan login. Coba lagi.')
+      setTurnstileToken('')
+      setTurnstileResetSignal((n) => n + 1)
     } finally {
       setLoading(false)
     }
@@ -299,6 +254,15 @@ export default function LoginForm({ registrationStatus }: { registrationStatus?:
               </button>
             </div>
           </div>
+
+          <TurnstileWidget
+            action="login"
+            onVerify={handleTurnstileVerify}
+            onExpire={handleTurnstileExpire}
+            onError={handleTurnstileError}
+            resetSignal={turnstileResetSignal}
+            disabled={loading}
+          />
 
           {error && (
             <p className="login-feedback login-feedback-error" id="login-error" role="alert" aria-live="assertive">
