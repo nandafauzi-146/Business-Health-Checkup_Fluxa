@@ -41,9 +41,10 @@ export default async function KasirLayout({ children }: { children: React.ReactN
         role="kasir"
         userName={profile.full_name || 'Kasir'}
         activeShift={activeShift}
+        accessLocked={!hasAccess}
       />
       <div className="main-area">
-        <Topbar title="" role="kasir" />
+        <Topbar title="" role="kasir" accessLocked={!hasAccess} />
         <div className="content-area">
           {!hasAccess ? (
             <div style={{ padding: '40px 20px', display: 'flex', justifyContent: 'center' }}>

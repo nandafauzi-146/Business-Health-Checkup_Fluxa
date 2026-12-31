@@ -17,6 +17,7 @@ interface SidebarProps {
   role: UserRole
   userName: string
   activeShift?: any   // Hanya dipass untuk kasir — dipakai untuk cek shift sebelum logout
+  accessLocked?: boolean
 }
 
 const TOUR_ATTR_BY_HREF: Record<string, string> = {
@@ -35,7 +36,7 @@ const TOUR_ATTR_BY_HREF: Record<string, string> = {
   '/kasir/riwayat': 'nav-kasir-riwayat',
 }
 
-export default function Sidebar({ role, userName, activeShift: initialShift }: SidebarProps) {
+export default function Sidebar({ role, userName, activeShift: initialShift, accessLocked = false }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
@@ -50,8 +51,8 @@ export default function Sidebar({ role, userName, activeShift: initialShift }: S
   const hoverCloseTimer = useRef<number | null>(null)
   const keyboardNavigationRef = useRef(false)
   const isExpanded = pinnedOpen || hoverOpen || mobileOpen || tourForceOpen
-  const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(role === 'admin')
-  const pendingRefundCount = role === 'admin'
+  const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(role === 'admin' && !accessLocked)
+  const pendingRefundCount = role === 'admin' && !accessLocked
     ? refundRequestsData?.requests.filter(request => request.status === 'pending').length || 0
     : 0
 

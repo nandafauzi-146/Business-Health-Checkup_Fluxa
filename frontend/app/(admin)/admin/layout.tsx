@@ -25,9 +25,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <UserScopedSWRProvider userId={user.id}>
     <div className="app-layout" data-role="admin">
-      <Sidebar role="admin" userName={profile.full_name || 'Admin'} />
+      <Sidebar role="admin" userName={profile.full_name || 'Admin'} accessLocked={!hasAccess} />
       <div className="main-area">
-        <Topbar title="" role="admin" />
+        <Topbar title="" role="admin" accessLocked={!hasAccess} />
         <div className="content-area">
           {!hasAccess ? (
             <div style={{ padding: '40px 20px', display: 'flex', justifyContent: 'center' }}>

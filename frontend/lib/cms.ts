@@ -1,4 +1,5 @@
 import defaultContent from '@/content/landing-default.json'
+import { tryGetSupabaseAdminClient } from '@backend/index'
 import { getSuperAdminServiceClient } from '@/lib/supabase/super-admin'
 
 export interface HeroContent {
@@ -208,30 +209,32 @@ export async function getLandingCMSContent(includeMeta = false): Promise<Landing
   const fallback = getDefaultLandingContent()
 
   // 1. Read authoritative CMS content from Supabase (whitelisting only public fields)
-  try {
-    const admin = getSuperAdminServiceClient()
-    const { data, error } = await admin
-      .from('landing_cms_content')
-      .select('content, updated_at, updated_by')
-      .eq('id', 'default')
-      .maybeSingle()
+  const admin = tryGetSupabaseAdminClient()
+  if (admin) {
+    try {
+      const { data, error } = await admin
+        .from('landing_cms_content')
+        .select('content, updated_at, updated_by')
+        .eq('id', 'default')
+        .maybeSingle()
 
-    if (error) {
-      console.error('Supabase landing_cms_content read error:', error.message)
-    } else if (data?.content && typeof data.content === 'object') {
-      const merged = stripEmDash({
-        ...fallback,
-        ...pickAllowedCMSFields(data.content as Record<string, unknown>),
-        updatedAt: data.updated_at,
-        ...(includeMeta ? { updatedBy: data.updated_by } : {}),
-      })
-      if (!includeMeta) {
-        delete merged.updatedBy
+      if (error) {
+        console.error('Supabase landing_cms_content read error:', error.message)
+      } else if (data?.content && typeof data.content === 'object') {
+        const merged = stripEmDash({
+          ...fallback,
+          ...pickAllowedCMSFields(data.content as Record<string, unknown>),
+          updatedAt: data.updated_at,
+          ...(includeMeta ? { updatedBy: data.updated_by } : {}),
+        })
+        if (!includeMeta) {
+          delete merged.updatedBy
+        }
+        return merged
       }
-      return merged
+    } catch (err) {
+      console.error('Supabase landing_cms_content connection error:', err)
     }
-  } catch (err) {
-    console.error('Supabase landing_cms_content connection error:', err)
   }
 
   // 2. Fallback to factory default (avoid reading mutable disk JSON on serverless)
@@ -288,8 +291,10 @@ export async function resetLandingCMSContent(
 }
 
 export async function getPublicSubscriptionPlans(): Promise<PublicSubscriptionPlan[]> {
+  const admin = tryGetSupabaseAdminClient()
+  if (!admin) return []
+
   try {
-    const admin = getSuperAdminServiceClient()
     const { data, error } = await admin
       .from('subscription_plans')
       .select('id, name, description, price, duration_days, max_users, features')

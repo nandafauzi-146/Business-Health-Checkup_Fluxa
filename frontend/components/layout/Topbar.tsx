@@ -47,6 +47,7 @@ interface TopbarProps {
   subtitle?: string
   actions?: React.ReactNode
   role?: 'kasir' | 'admin' | 'owner' | 'super_admin'
+  accessLocked?: boolean
 }
 
 function getDefaultNotifications(_role: 'kasir' | 'admin' | 'owner' | 'super_admin'): NotificationItem[] {
@@ -75,7 +76,7 @@ function describePromotion(promotion: ActivePromotion) {
   return `${promotion.name} (${promotion.code}): ${discount}${minimum}`
 }
 
-export default function Topbar({ title, subtitle, actions, role }: TopbarProps) {
+export default function Topbar({ title, subtitle, actions, role, accessLocked = false }: TopbarProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [notifOpen, setNotifOpen] = useState(false)
@@ -114,7 +115,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
     return () => { active = false }
   }, [])
 
-  const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(effectiveRole === 'admin')
+  const { data: refundRequestsData, error: refundRequestsError } = useRefundRequests(effectiveRole === 'admin' && !accessLocked)
   const isDashboardPage = pathname === '/admin' || pathname === '/owner' || pathname === '/kasir' || pathname === '/super-admin'
   const isSearchPending = searchQuery !== deferredSearchQuery
   const searchableMenuItems = useMemo(
@@ -247,7 +248,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
   }, [refundRequestsError])
 
   useEffect(() => {
-    if (effectiveRole !== 'kasir') return
+    if (effectiveRole !== 'kasir' || accessLocked) return
 
     const supabase = createClient()
     let isMounted = true
@@ -335,7 +336,7 @@ export default function Topbar({ title, subtitle, actions, role }: TopbarProps) 
       window.removeEventListener('focus', handleFocus)
       void supabase.removeChannel(channel)
     }
-  }, [effectiveRole, notifStorageKey])
+  }, [effectiveRole, notifStorageKey, accessLocked])
 
   useEffect(() => {
     const timer = window.setInterval(() => {

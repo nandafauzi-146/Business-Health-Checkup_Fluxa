@@ -54,9 +54,9 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
   return (
     <UserScopedSWRProvider userId={user.id}>
     <div className="app-layout" data-role="owner">
-      <Sidebar role="owner" userName={profile.full_name || 'Owner'} />
+      <Sidebar role="owner" userName={profile.full_name || 'Owner'} accessLocked={accessLocked || isPendingSubscriber} />
       <div className="main-area">
-        <Topbar title="" role="owner" />
+        <Topbar title="" role="owner" accessLocked={accessLocked || isPendingSubscriber} />
         <div className="content-area">
           {accessLocked && !isSubscriptionPage ? (
             <div className="owner-subscription-lock-container" style={{ padding: '40px 20px', display: 'flex', justifyContent: 'center' }}>
