@@ -15,8 +15,10 @@ export default async function LoginPage({
   const queryStatus = Array.isArray(params.status)
     ? params.status[0]
     : params.status;
-  let registrationStatus: "pending" | "rejected" | null =
-    queryStatus === "pending" || queryStatus === "rejected"
+  let registrationStatus: "pending" | "rejected" | "oauth_error" | null =
+    queryStatus === "pending" ||
+    queryStatus === "rejected" ||
+    queryStatus === "oauth_error"
       ? queryStatus
       : null;
 

@@ -10,6 +10,7 @@ export default async function RegisterPage({
     phone?: string
     error?: string
     fromGoogle?: string
+    notice?: string
   }>
 }) {
   const params = await searchParams
@@ -26,6 +27,7 @@ export default async function RegisterPage({
       initialPhone={params.phone || ''}
       initialError={params.error || ''}
       isGoogleUser={params.fromGoogle === '1'}
+      unregisteredGoogle={params.notice === 'unregistered'}
     />
   )
 }

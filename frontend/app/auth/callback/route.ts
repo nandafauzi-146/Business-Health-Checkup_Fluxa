@@ -6,12 +6,16 @@ import { getRequestOrigin } from '@/lib/site-url'
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url)
   const code = requestUrl.searchParams.get('code')
+  const source = requestUrl.searchParams.get('source') === 'login' ? 'login' : 'register'
   const origin = getRequestOrigin(request)
   const oauthError = requestUrl.searchParams.get('error')
   const errorDescription = requestUrl.searchParams.get('error_description')
 
   if (oauthError || errorDescription) {
     console.error('OAuth provider error:', oauthError || errorDescription)
+    if (source === 'login') {
+      return NextResponse.redirect(`${origin}/login?status=oauth_error`)
+    }
     return NextResponse.redirect(
       `${origin}/register?error=${encodeURIComponent('Pendaftaran dengan Google dibatalkan atau mengalami kendala.')}`
     )
@@ -24,6 +28,9 @@ export async function GET(request: Request) {
 
       if (error) {
         console.error('OAuth exchange error:', error)
+        if (source === 'login') {
+          return NextResponse.redirect(`${origin}/login?status=oauth_error`)
+        }
         return NextResponse.redirect(
           `${origin}/register?error=${encodeURIComponent('Gagal memverifikasi sesi Google. Silakan coba lagi.')}`
         )
@@ -64,6 +71,26 @@ export async function GET(request: Request) {
           !existingProfile.business_id
 
         if (!existingProfile || isFreshAutoProvisioned) {
+          // Saat user mencoba LOGIN memakai akun Google yang belum terdaftar:
+          // bersihkan sesi dan ghost account baru, lalu arahkan ke halaman registrasi dengan notifikasi.
+          if (source === 'login') {
+            await supabase.auth.signOut().catch(() => {})
+            if (existingProfile) {
+              const { error: deleteProfileError } = await adminClient
+                .from('profiles')
+                .delete()
+                .eq('id', user.id)
+              if (deleteProfileError) {
+                console.warn('Unable to delete auto-provisioned profile on unregistered Google login:', deleteProfileError.message)
+              }
+            }
+            const { error: deleteAuthError } = await adminClient.auth.admin.deleteUser(user.id)
+            if (deleteAuthError) {
+              console.warn('Unable to delete auto-provisioned auth user on unregistered Google login:', deleteAuthError.message)
+            }
+            return NextResponse.redirect(`${origin}/register?notice=unregistered`)
+          }
+
           const nowIso = new Date().toISOString()
           const profilePayload = {
             id: user.id,
@@ -114,6 +141,9 @@ export async function GET(request: Request) {
             return NextResponse.redirect(`${origin}/owner/langganan?onboard=1`)
           }
           await supabase.auth.signOut().catch(() => {})
+          if (source === 'login') {
+            return NextResponse.redirect(`${origin}/login?status=pending`)
+          }
           return NextResponse.redirect(`${origin}/register?step=trial_submitted`)
         }
 
@@ -144,11 +174,14 @@ export async function GET(request: Request) {
       }
     } catch (err) {
       console.error('Unexpected error during OAuth callback:', err)
+      if (source === 'login') {
+        return NextResponse.redirect(`${origin}/login?status=oauth_error`)
+      }
       return NextResponse.redirect(
         `${origin}/register?error=${encodeURIComponent('Terjadi kendala saat memproses login Google.')}`
       )
     }
   }
 
-  return NextResponse.redirect(`${origin}/register`)
+  return NextResponse.redirect(source === 'login' ? `${origin}/login?status=oauth_error` : `${origin}/register`)
 }

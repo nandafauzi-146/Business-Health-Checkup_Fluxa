@@ -1,6 +1,6 @@
-# Fluxa — POS & Business Health Checkup for UMKM (GTNIC 2026)
+# Fluxa — POS & Business Health Checkup for UMKM
 
-Fluxa adalah platform sistem kasir pintar (Point of Sales) dan diagnosis kesehatan bisnis otomatis untuk UMKM, dirancang untuk kompetisi GTNIC 2026 kategori Web Developer.
+Fluxa adalah platform sistem kasir pintar (Point of Sales) dan diagnosis kesehatan bisnis otomatis untuk UMKM.
 
 ---
 

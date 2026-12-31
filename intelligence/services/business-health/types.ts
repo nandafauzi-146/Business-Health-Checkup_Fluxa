@@ -1,6 +1,6 @@
 /**
  * intelligence/services/business-health/types.ts
- * Tipe data untuk kalkulasi dan diagnosis kesehatan bisnis UMKM Fluxa (GTNIC 2026).
+ * Tipe data untuk kalkulasi dan diagnosis kesehatan bisnis UMKM Fluxa.
  * Seluruh nilai uang menggunakan integer rupiah utuh sesuai standar AGENTS.md.
  */
 

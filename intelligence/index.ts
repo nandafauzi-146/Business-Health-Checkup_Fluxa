@@ -1,6 +1,6 @@
 /**
  * intelligence/index.ts
- * Entry point utama untuk modul Business Health Checkup & AI Advisor Fluxa (GTNIC 2026).
+ * Entry point utama untuk modul Business Health Checkup & AI Advisor Fluxa.
  */
 
 export * from './services/business-health/types';

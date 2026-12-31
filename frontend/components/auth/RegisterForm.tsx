@@ -95,6 +95,7 @@ interface RegisterFormProps {
   initialPhone?: string
   initialError?: string
   isGoogleUser?: boolean
+  unregisteredGoogle?: boolean
 }
 
 function GoogleIcon({ className }: { className?: string }) {
@@ -127,6 +128,7 @@ export default function RegisterForm({
   initialPhone = '',
   initialError = '',
   isGoogleUser = false,
+  unregisteredGoogle = false,
 }: RegisterFormProps) {
   const router = useRouter()
   const { phase, introSymbolRef, introNameRef, brandLogoRef, brandNameRef } = useAuthIntro()
@@ -842,6 +844,12 @@ export default function RegisterForm({
             <h1 id="register-title">Buat akun bisnis Anda.</h1>
             <p>Daftar sekarang untuk memilih paket langganan instan atau ajukan free trial 7 hari.</p>
           </div>
+
+          {unregisteredGoogle && (
+            <p className="login-feedback login-feedback-error" role="alert">
+              Akun Google Anda belum terdaftar di Fluxa. Silakan lakukan registrasi terlebih dahulu.
+            </p>
+          )}
 
           <form className="login-form register-form" onSubmit={handleFormContinue}>
             <div className="login-field login-stagger">
