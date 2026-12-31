@@ -1,11 +1,16 @@
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import DashboardTour from '@/components/onboarding/DashboardTour'
 import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
+import { RouteContextSync } from '@/components/providers/ResolvedRouteProvider'
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const headersList = await headers()
+  const pathname = headersList.get('x-pathname') || '/admin'
+  const search = headersList.get('x-search') || ''
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
@@ -24,6 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <UserScopedSWRProvider userId={user.id}>
+    <RouteContextSync pathname={pathname} search={search} />
     <div className="app-layout" data-role="admin">
       <Sidebar role="admin" userName={profile.full_name || 'Admin'} accessLocked={!hasAccess} />
       <div className="main-area">

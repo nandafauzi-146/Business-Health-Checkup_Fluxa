@@ -1,8 +1,10 @@
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import AuditLogClient, { type AuditLogItem } from '@/components/owner/AuditLogClient'
 import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
+import { RouteContextSync } from '@/components/providers/ResolvedRouteProvider'
 import { createClient } from '@/lib/supabase/server'
 
 export const metadata = { title: 'Fluxa | Aktivitas Usaha' }
@@ -21,6 +23,9 @@ function sanitizeSensitiveData(value: unknown): unknown {
 }
 
 export default async function OwnerAuditPage() {
+  const headersList = await headers()
+  const pathname = headersList.get('x-pathname') || '/owner/audit'
+  const search = headersList.get('x-search') || ''
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
@@ -107,6 +112,7 @@ export default async function OwnerAuditPage() {
 
   return (
     <UserScopedSWRProvider userId={user.id}>
+      <RouteContextSync pathname={pathname} search={search} />
       <div className="app-layout" data-role="owner">
         <Sidebar role="owner" userName={profile.full_name || 'Owner'} />
         <div className="main-area">

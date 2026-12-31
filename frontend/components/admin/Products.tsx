@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/layout/Topbar'
 import { createClient } from '@/lib/supabase/client'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { areUnitsCompatible, convertUnit } from '@/lib/unit-conversion'
+import { secureSetItem } from '@/lib/secure-storage'
 
 function formatRp(n: number) {
   return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(n))
@@ -129,11 +130,7 @@ function isMissingImageUrlColumn(error: unknown): boolean {
 
 function notifyProductsUpdated() {
   window.dispatchEvent(new Event('fluxa_products_updated'))
-  try {
-    localStorage.setItem('fluxa_products_updated', String(Date.now()))
-  } catch (err) {
-    console.error('Could not broadcast product update:', err)
-  }
+  void secureSetItem('local', 'products_updated', { ts: Date.now() }, 'pref', 'fluxa_products_updated')
 }
 
 export default function ProductsClient({

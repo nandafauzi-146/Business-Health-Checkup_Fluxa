@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import type { UserRole } from '@/lib/supabase/types'
 import { extractClientIp, verifyTurnstileToken } from '@/lib/turnstile'
+import { encryptUrlPath } from '@/lib/url-crypto'
 
 const RATE_WINDOW_MS = 5 * 60 * 1000
 const RATE_MAX_REQUESTS = 15
@@ -161,10 +162,12 @@ export async function POST(request: Request) {
       profile.approval_status === 'pending' &&
       profile.registration_path === 'subscribe'
     ) {
+      const target = '/owner/langganan?onboard=1'
+      const redirectTo = await encryptUrlPath(target).catch(() => target)
       return NextResponse.json(
         {
           success: true,
-          redirectTo: '/owner/langganan?onboard=1',
+          redirectTo,
           message: 'Login berhasil. Mengarahkan Anda ke pembayaran langganan...',
         },
         { status: 200, headers: NO_STORE_HEADERS },
@@ -205,9 +208,12 @@ export async function POST(request: Request) {
       redirectCandidate.startsWith('/') &&
       !redirectCandidate.startsWith('//') &&
       (redirectCandidate.startsWith(defaultDestination) ||
-        (profile.role === 'owner' && redirectCandidate.startsWith('/langganan'))),
+        (profile.role === 'owner' &&
+          (redirectCandidate.startsWith('/langganan') ||
+            redirectCandidate.startsWith('/payment/finish')))),
     )
-    const redirectTo = isSafeRelative && redirectCandidate ? redirectCandidate : defaultDestination
+    const plainRedirectTo = isSafeRelative && redirectCandidate ? redirectCandidate : defaultDestination
+    const redirectTo = await encryptUrlPath(plainRedirectTo).catch(() => plainRedirectTo)
 
     return NextResponse.json(
       {

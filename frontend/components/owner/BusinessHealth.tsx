@@ -16,6 +16,7 @@ import {
 import { FinancialHealthInput, BusinessHealthDiagnosis } from '@intelligence/index'
 import { normalizeAiResponseText } from '@intelligence/ai/normalize-text'
 import { getUserFacingError } from '@/lib/user-facing-error'
+import { secureGetItem, secureRemoveItem, secureSetItem } from '@/lib/secure-storage'
 
 interface Props {
   initialInput: FinancialHealthInput
@@ -118,30 +119,35 @@ export default function BusinessHealthClient({
   )
   const [aiSource, setAiSource] = useState<'ai_llm' | 'heuristic_engine'>('heuristic_engine')
 
-  // Restore cache dari sessionStorage setelah komponen mount di browser
+  // Restore cache dari encrypted sessionStorage setelah komponen mount di browser
   useEffect(() => {
-    try {
-      const cached = sessionStorage.getItem(cacheKey)
-      if (cached) {
-        const parsed = JSON.parse(cached)
-        if (parsed.narration) setAiNarration(parsed.narration)
-        if (parsed.source) setAiSource(parsed.source)
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [cacheKey])
-  // Simpan ke sessionStorage setiap kali narasi/source berubah
+    let active = true
+    const logicalKey = `ai_narration_cache:${ownerId}`
+    void secureGetItem<{ narration?: string; source?: 'ai_llm' | 'heuristic_engine' }>(
+      'session',
+      logicalKey,
+      { scope: 'sec', legacyKey: cacheKey }
+    ).then((parsed) => {
+      if (!active || !parsed) return
+      if (parsed.narration) setAiNarration(parsed.narration)
+      if (parsed.source) setAiSource(parsed.source)
+    })
+    return () => { active = false }
+  }, [cacheKey, ownerId])
+  // Simpan ke encrypted sessionStorage setiap kali narasi/source berubah
   const persistCache = useCallback((narration: string, source: string) => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem(cacheKey, JSON.stringify({ narration, source }))
+      void secureSetItem('session', `ai_narration_cache:${ownerId}`, { narration, source }, 'sec', cacheKey)
     }
-  }, [cacheKey])
+  }, [cacheKey, ownerId])
 
   const handleGenerate = async () => {
     // Hapus cache lama sebelum generate ulang
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(cacheKey)
+      void secureRemoveItem('session', `ai_narration_cache:${ownerId}`, {
+        scope: 'sec',
+        legacyKey: cacheKey,
+      })
     }
     setLoading(true)
     try {

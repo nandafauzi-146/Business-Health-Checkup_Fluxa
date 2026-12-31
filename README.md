@@ -16,7 +16,6 @@ fluxa/
 │   │   ├── (auth)/               # Halaman login & pendaftaran owner (trial 7 hari)
 │   │   ├── (super-admin)/        # Panel super-admin untuk verifikasi & persetujuan registrasi
 │   │   ├── api/                  # Route handlers: AI chat, business health, promotions, users, kasir
-│   │   ├── landingpage/          # Landing page modern & interaktif
 │   │   ├── layout.tsx            # Root layout dengan Inter font & ThemeProvider
 │   │   └── page.tsx              # Root URL controller (landing page tamu / redirect dashboard)
 │   ├── components/               # Komponen antarmuka modular
@@ -26,22 +25,18 @@ fluxa/
 │   │   ├── owner/                # Dashboard finansial, grafik performa, AI chat, audit log
 │   │   ├── pos/                  # Terminal POS, modal kas masuk, riwayat penjualan, shift
 │   │   └── ui/                   # Komponen sistem desain (Cards, BrandLogo, StatusTag)
-│   ├── data/                     # Fallback data lokal terstruktur (promotions.json)
-│   ├── lib/                      # Helper & Supabase SSR Client (@supabase/ssr)
-│   │   ├── supabase/             # client.ts, server.ts, middleware.ts, types.ts
-│   │   └── utils.ts              # Format mata uang Rupiah & utilitas
+│   ├── lib/                      # Helper, kriptografi URL/storage, & Supabase SSR Client (@supabase/ssr)
+│   │   └── supabase/             # client.ts, server.ts, middleware.ts, types.ts
 │   ├── public/                   # Aset produksi statis (Fluxa-Logo.webp)
-│   └── proxy.ts                  # Next.js 16 session proxy / refresh handler
+│   └── proxy.ts                  # Next.js 16 session proxy & enkripsi URL bar (/s/<token>)
 │
 ├── backend/                      # Pilar 2: Service Layer & Supabase Adapters
 │   ├── index.ts                  # Barrel export (@backend/*)
 │   ├── supabase/
 │   │   ├── admin.ts              # getSupabaseAdminClient — SATU-SATUNYA akses service role
 │   │   └── types.ts              # Re-export backward-compat → database/types
-│   ├── services/
-│   │   └── financial-context.service.ts  # Agregasi data finansial bisnis dari Supabase
-│   └── scripts/
-│       └── seed-demo-accounts.mjs        # Inisialisasi 3 akun demo (Owner, Admin, Kasir)
+│   └── services/
+│       └── financial-context.service.ts  # Agregasi data finansial bisnis dari Supabase
 │
 ├── intelligence/                 # Pilar 3: Mesin Diagnosis Kesehatan Bisnis & AI Advisor
 │   ├── index.ts                  # Barrel export (@intelligence/*)
@@ -58,9 +53,7 @@ fluxa/
     ├── types/
     │   └── index.ts              # Kanonik tipe Database & Json (@database/types)
     └── supabase/
-        ├── migrations/           # 27 file migrasi SQL terurut (0001 s/d 0027)
-        ├── seed.sql              # Data dummy untuk lingkungan pengembangan
-        └── combined_setup.sql    # Skrip inisialisasi menyeluruh (dev only)
+        └── migrations/           # 41 file migrasi SQL terurut (0001 s/d 0041)
 ```
 
 **Arah dependency yang benar:**
@@ -85,24 +78,11 @@ Aplikasi frontend aktif di [http://localhost:3000](http://localhost:3000).
 npm run build
 ```
 
-### 3. Inisialisasi Akun Demo
-Membuat / memperbarui 3 akun demo ke database Supabase:
-```bash
-npm run seed:accounts
-```
-
-### Kredensial Akun Demo
-| Role | Email | Password |
-|---|---|---|
-| **Owner** | `owner@demo.local` | `Owner123!` |
-| **Admin** | `admin@demo.local` | `Admin123!` |
-| **Kasir** | `kasir@demo.local` | `Kasir123!` |
-
 ---
 
 ## Aturan Utama Pengembangan
 - **Mata Uang:** Seluruh kolom uang di database dan kalkulator bisnis menggunakan tipe `integer` rupiah utuh (bukan desimal/float).
 - **Integritas Transaksi:** Mutasi penjualan dan stok wajib melalui RPC Supabase (`create_sale`, `close_shift`, `void_sale`, `adjust_stock`).
 - **Akses Role:** Dibagi secara ketat menggunakan Row Level Security (RLS) pada tingkat database Supabase.
-- **Alur Aplikasi:** Pengguna diarahkan ke `/dashboard` setelah login; halaman operasional memakai `components/layout/app-shell.tsx` untuk navigasi bersama, dan akses transaksi dibatasi untuk Admin dan Owner.
+- **Alur Aplikasi:** Pengguna diarahkan ke portal sesuai peran (`/owner`, `/admin`, `/kasir`, `/super-admin`) dengan navigasi bersama `Sidebar` & `Topbar`, serta URL bar terenkripsi (`/s/<token>`) melalui `proxy.ts`.
 - **Checkout Kasir:** Pembukaan shift dan checkout menggunakan RPC Supabase (`open_shift`, `create_sale`); jangan mengubah stok atau membuat transaksi langsung dari frontend.

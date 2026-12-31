@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
+import { ResolvedRouteProvider } from "@/components/providers/ResolvedRouteProvider";
 import DynamicTitle from "@/components/layout/DynamicTitle";
 import { PRODUCTION_SITE_URL } from "@/lib/site-url";
 import Script from "next/script";
@@ -41,9 +42,7 @@ export default function RootLayout({
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
             __html: `try {
-              var accountId = localStorage.getItem('fluxa-theme-active-user');
-              var preference = accountId ? localStorage.getItem('fluxa-theme:' + accountId) : null;
-              if (!preference) preference = localStorage.getItem('fluxa-theme');
+              var preference = localStorage.getItem('fluxa-theme');
               if (preference !== 'light' && preference !== 'dark') preference = 'dark';
               var dark = preference === 'dark';
               document.documentElement.dataset.themePreference = preference;
@@ -57,8 +56,10 @@ export default function RootLayout({
           }}
         />
         <ThemeProvider>
-          <DynamicTitle />
-          {children}
+          <ResolvedRouteProvider>
+            <DynamicTitle />
+            {children}
+          </ResolvedRouteProvider>
         </ThemeProvider>
       </body>
     </html>

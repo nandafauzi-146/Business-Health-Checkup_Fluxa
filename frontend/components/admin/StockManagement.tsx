@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard, StatusTag, FormatRupiah } from '@/components/ui/Cards'
 import { createClient } from '@/lib/supabase/client'
 import { getUserFacingError } from '@/lib/user-facing-error'
+import { secureSetItem } from '@/lib/secure-storage'
 
 interface ProductStock {
   id: string
@@ -116,11 +117,7 @@ export default function StockManagementClient({
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('fluxa_products_updated'))
-        try {
-          window.localStorage.setItem('fluxa_products_updated', String(Date.now()))
-        } catch {
-          // ignore storage errors
-        }
+        void secureSetItem('local', 'products_updated', { ts: Date.now() }, 'pref', 'fluxa_products_updated')
       }
 
       const newMovementItem: StockMovement = {

@@ -7,7 +7,9 @@ import {
 } from 'lucide-react'
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useResolvedRoute } from '@/components/providers/ResolvedRouteProvider'
+import { secureGetItem, secureSetItem } from '@/lib/secure-storage'
 import { useTheme } from '@/components/layout/ThemeProvider'
 import { menuByRole } from '@/components/layout/role-navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -77,7 +79,7 @@ function describePromotion(promotion: ActivePromotion) {
 }
 
 export default function Topbar({ title, subtitle, actions, role, accessLocked = false }: TopbarProps) {
-  const pathname = usePathname()
+  const { pathname, setOptimisticPath } = useResolvedRoute()
   const router = useRouter()
   const [notifOpen, setNotifOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -102,9 +104,12 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
     return 'kasir'
   }, [role, pathname])
 
-  const notifStorageKey = userId
-    ? `fluxa_notifications_${effectiveRole}:${userId}`
+  const notifLogicalKey = userId
+    ? `notifications_${effectiveRole}:${userId}`
     : null
+  const notifLegacyKey = userId
+    ? `fluxa_notifications_${effectiveRole}:${userId}`
+    : undefined
 
   useEffect(() => {
     let active = true
@@ -140,6 +145,7 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
     setSearchOpen(false)
     setSearchQuery('')
     setActiveSearchIndex(-1)
+    setOptimisticPath(href)
     router.push(href)
   }
 
@@ -174,31 +180,32 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Muat notifikasi sesuai role & akun pengguna yang aktif
+  // Muat notifikasi sesuai role & akun pengguna yang aktif (terenkripsi AES-256-GCM)
   useEffect(() => {
     const defaults = getDefaultNotifications(effectiveRole)
-    if (!notifStorageKey) {
+    if (!notifLogicalKey) {
       setNotifications(defaults)
       return
     }
-    try {
-      const saved = localStorage.getItem(notifStorageKey)
-      if (saved) {
-        const storedNotifications: NotificationItem[] = JSON.parse(saved)
+    let active = true
+    void secureGetItem<NotificationItem[]>('local', notifLogicalKey, {
+      scope: 'sec',
+      legacyKey: notifLegacyKey,
+    }).then((storedNotifications) => {
+      if (!active) return
+      if (Array.isArray(storedNotifications)) {
         const cleanedNotifications = storedNotifications.filter(item => !item.id.startsWith('notif-'))
         setNotifications(cleanedNotifications)
         if (cleanedNotifications.length !== storedNotifications.length) {
-          localStorage.setItem(notifStorageKey, JSON.stringify(cleanedNotifications))
+          void secureSetItem('local', notifLogicalKey, cleanedNotifications, 'sec', notifLegacyKey)
         }
       } else {
         setNotifications(defaults)
       }
-    } catch {
-      setNotifications(defaults)
-    }
+    })
 
-    return undefined
-  }, [effectiveRole, notifStorageKey])
+    return () => { active = false }
+  }, [effectiveRole, notifLogicalKey, notifLegacyKey])
 
   useEffect(() => {
     if (effectiveRole !== 'admin' || !refundRequestsData) return
@@ -234,12 +241,12 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
         })
       const retained = previous.filter(notification => notification.type !== 'refund')
       const updated = [...pendingNotifications, ...retained]
-      if (notifStorageKey) {
-        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      if (notifLogicalKey) {
+        void secureSetItem('local', notifLogicalKey, updated, 'sec', notifLegacyKey)
       }
       return updated
     })
-  }, [effectiveRole, refundRequestsData, notifStorageKey])
+  }, [effectiveRole, refundRequestsData, notifLogicalKey, notifLegacyKey])
 
   useEffect(() => {
     if (refundRequestsError) {
@@ -280,8 +287,8 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
             notification.type !== 'promo' && notification.id !== 'notif-k-1'
           )
           if (activePromotions.length === 0) {
-            if (notifStorageKey) {
-              try { localStorage.setItem(notifStorageKey, JSON.stringify(retained)) } catch {}
+            if (notifLogicalKey) {
+              void secureSetItem('local', notifLogicalKey, retained, 'sec', notifLegacyKey)
             }
             return retained
           }
@@ -302,8 +309,8 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
             isReport: false,
           }
           const updated = [newNotification, ...retained]
-          if (notifStorageKey) {
-            try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+          if (notifLogicalKey) {
+            void secureSetItem('local', notifLogicalKey, updated, 'sec', notifLegacyKey)
           }
           return updated
         })
@@ -336,7 +343,7 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
       window.removeEventListener('focus', handleFocus)
       void supabase.removeChannel(channel)
     }
-  }, [effectiveRole, notifStorageKey, accessLocked])
+  }, [effectiveRole, notifLogicalKey, notifLegacyKey, accessLocked])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -352,8 +359,8 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
   const markAsRead = (id: string) => {
     setNotifications(prev => {
       const updated = prev.map(n => n.id === id ? { ...n, read: true } : n)
-      if (notifStorageKey) {
-        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      if (notifLogicalKey) {
+        void secureSetItem('local', notifLogicalKey, updated, 'sec', notifLegacyKey)
       }
       return updated
     })
@@ -363,8 +370,8 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
   const markAllAsRead = () => {
     setNotifications(prev => {
       const updated = prev.map(n => ({ ...n, read: true }))
-      if (notifStorageKey) {
-        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      if (notifLogicalKey) {
+        void secureSetItem('local', notifLogicalKey, updated, 'sec', notifLegacyKey)
       }
       return updated
     })
@@ -376,8 +383,8 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
     e.preventDefault()
     setNotifications(prev => {
       const updated = prev.filter(n => n.id !== id)
-      if (notifStorageKey) {
-        try { localStorage.setItem(notifStorageKey, JSON.stringify(updated)) } catch {}
+      if (notifLogicalKey) {
+        void secureSetItem('local', notifLogicalKey, updated, 'sec', notifLegacyKey)
       }
       return updated
     })

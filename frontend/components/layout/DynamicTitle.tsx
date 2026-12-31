@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { usePathname } from 'next/navigation'
+import { useResolvedPathname } from '@/components/providers/ResolvedRouteProvider'
 
 export const ROUTE_TITLE_MAP: Record<string, string> = {
   // Sebelum Login & Publik
@@ -98,7 +98,7 @@ export function resolveBrowserTitle(pathname: string | null): string {
 }
 
 export default function DynamicTitle() {
-  const pathname = usePathname()
+  const pathname = useResolvedPathname()
 
   useEffect(() => {
     const nextTitle = resolveBrowserTitle(pathname)

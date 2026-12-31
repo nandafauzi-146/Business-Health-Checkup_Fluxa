@@ -65,7 +65,13 @@ function FeatureHighlights() {
   )
 }
 
-export default function LoginForm({ registrationStatus }: { registrationStatus?: 'pending' | 'rejected' | 'oauth_error' | null }) {
+export default function LoginForm({
+  registrationStatus,
+  initialRedirect = null,
+}: {
+  registrationStatus?: 'pending' | 'rejected' | 'oauth_error' | null
+  initialRedirect?: string | null
+}) {
   const { phase, introSymbolRef, introNameRef, brandLogoRef, brandNameRef } = useAuthIntro()
   const emailInputRef = useRef<HTMLInputElement>(null)
   const passwordInputRef = useRef<HTMLInputElement>(null)
@@ -175,9 +181,9 @@ export default function LoginForm({ registrationStatus }: { registrationStatus?:
     clearFeedback()
 
     try {
-      const rawRedirect = typeof window !== 'undefined'
+      const rawRedirect = initialRedirect || (typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search).get('redirect')
-        : null
+        : null)
 
       const response = await fetch('/api/auth/login', {
         method: 'POST',

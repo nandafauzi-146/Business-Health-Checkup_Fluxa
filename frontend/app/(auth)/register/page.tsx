@@ -1,4 +1,5 @@
 import RegisterForm from '@/components/auth/RegisterForm'
+import { RouteContextSync } from '@/components/providers/ResolvedRouteProvider'
 
 export default async function RegisterPage({
   searchParams,
@@ -20,14 +21,17 @@ export default async function RegisterPage({
     : 'form') as (typeof validSteps)[number]
 
   return (
-    <RegisterForm
-      initialStep={initialStep}
-      initialEmail={params.email || ''}
-      initialName={params.name || ''}
-      initialPhone={params.phone || ''}
-      initialError={params.error || ''}
-      isGoogleUser={params.fromGoogle === '1'}
-      unregisteredGoogle={params.notice === 'unregistered'}
-    />
+    <>
+      <RouteContextSync pathname="/register" />
+      <RegisterForm
+        initialStep={initialStep}
+        initialEmail={params.email || ''}
+        initialName={params.name || ''}
+        initialPhone={params.phone || ''}
+        initialError={params.error || ''}
+        isGoogleUser={params.fromGoogle === '1'}
+        unregisteredGoogle={params.notice === 'unregistered'}
+      />
+    </>
   )
 }

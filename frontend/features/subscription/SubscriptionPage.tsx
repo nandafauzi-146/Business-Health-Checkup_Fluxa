@@ -21,6 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { secureGetItem, secureRemoveItem, secureSetItem } from '@/lib/secure-storage'
 import styles from './subscription.module.css'
 
 declare global {
@@ -167,13 +168,19 @@ function useCountdown(expiresAt: string | null) {
   return timeLeft
 }
 
-export default function SubscriptionPage() {
+export default function SubscriptionPage({
+  initialOnboard = false,
+  initialPlanId = null,
+}: {
+  initialOnboard?: boolean
+  initialPlanId?: string | null
+} = {}) {
   const router = useRouter()
   const [data, setData] = useState<SubscriptionData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [isOnboarding, setIsOnboarding] = useState(false)
+  const [isOnboarding, setIsOnboarding] = useState(initialOnboard)
   const [copiedText, setCopiedText] = useState('')
 
   // Modals state
@@ -206,11 +213,15 @@ export default function SubscriptionPage() {
   const chargingMethodRef = useRef(false)
 
   useEffect(() => {
+    if (initialOnboard) {
+      setIsOnboarding(true)
+      return
+    }
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       setIsOnboarding(params.get('onboard') === '1')
     }
-  }, [])
+  }, [initialOnboard])
 
   const load = useCallback(async () => {
     const response = await fetch('/api/subscription', { cache: 'no-store' })
@@ -235,13 +246,16 @@ export default function SubscriptionPage() {
         if (pending && !cancelled) {
           setShowPaymentModal(true)
 
-          // 1. Check sessionStorage for persisted charge details
+          // 1. Check encrypted sessionStorage for persisted charge details
           let restored = false
           if (typeof window !== 'undefined') {
             try {
-              const cached = sessionStorage.getItem(`fluxa_charge_result:${pending.order_id}`)
-              if (cached) {
-                const parsed = JSON.parse(cached) as ChargeResult
+              const parsed = await secureGetItem<ChargeResult>(
+                'session',
+                `charge_result:${pending.order_id}`,
+                { scope: 'sec', legacyKey: `fluxa_charge_result:${pending.order_id}` }
+              )
+              if (parsed) {
                 if ((parsed.qrCodeUrl && parsed.qrCodeUrl.startsWith('data:')) || parsed.vaNumber) {
                   setChargeResult(parsed)
                   if (parsed.paymentMethod === 'bank_transfer' && parsed.vaBank) {
@@ -251,7 +265,10 @@ export default function SubscriptionPage() {
                   }
                   restored = true
                 } else {
-                  sessionStorage.removeItem(`fluxa_charge_result:${pending.order_id}`)
+                  void secureRemoveItem('session', `charge_result:${pending.order_id}`, {
+                    scope: 'sec',
+                    legacyKey: `fluxa_charge_result:${pending.order_id}`,
+                  })
                 }
               }
             } catch {}
@@ -271,9 +288,13 @@ export default function SubscriptionPage() {
                     setSelectedMethod('qris')
                   }
                   if (typeof window !== 'undefined') {
-                    try {
-                      sessionStorage.setItem(`fluxa_charge_result:${pending.order_id}`, JSON.stringify(chargeData))
-                    } catch {}
+                    void secureSetItem(
+                      'session',
+                      `charge_result:${pending.order_id}`,
+                      chargeData,
+                      'sec',
+                      `fluxa_charge_result:${pending.order_id}`
+                    )
                   }
                 } else {
                   setChargeResult(null)
@@ -284,7 +305,7 @@ export default function SubscriptionPage() {
           }
         } else if (res.plans.length > 0 && !cancelled) {
           const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-          const targetPlanId = params?.get('planId')
+          const targetPlanId = initialPlanId || params?.get('planId')
           const matchedPlan = targetPlanId ? res.plans.find((p) => p.id === targetPlanId) : null
           if (matchedPlan) {
             setSelectedPlanForCheckout(matchedPlan)
@@ -301,7 +322,7 @@ export default function SubscriptionPage() {
     }
     void fetchData()
     return () => { cancelled = true }
-  }, [load])
+  }, [load, initialPlanId])
 
   // Load Midtrans Snap script dynamically
   useEffect(() => {
@@ -352,9 +373,10 @@ export default function SubscriptionPage() {
 
       if (result.status === 'success') {
         if (typeof window !== 'undefined') {
-          try {
-            sessionStorage.removeItem(`fluxa_charge_result:${orderId}`)
-          } catch {}
+          void secureRemoveItem('session', `charge_result:${orderId}`, {
+            scope: 'sec',
+            legacyKey: `fluxa_charge_result:${orderId}`,
+          })
         }
         setShowPaymentModal(false)
         setChargeResult(null)
@@ -366,9 +388,10 @@ export default function SubscriptionPage() {
         }, 1500)
       } else if (result.status === 'expired' || result.status === 'failed' || result.status === 'cancelled') {
         if (typeof window !== 'undefined') {
-          try {
-            sessionStorage.removeItem(`fluxa_charge_result:${orderId}`)
-          } catch {}
+          void secureRemoveItem('session', `charge_result:${orderId}`, {
+            scope: 'sec',
+            legacyKey: `fluxa_charge_result:${orderId}`,
+          })
         }
         setChargeResult(null)
         setSelectedMethod(null)
@@ -472,9 +495,10 @@ export default function SubscriptionPage() {
       }
 
       if (typeof window !== 'undefined' && activePendingPayment) {
-        try {
-          sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
-        } catch {}
+        void secureRemoveItem('session', `charge_result:${activePendingPayment.order_id}`, {
+          scope: 'sec',
+          legacyKey: `fluxa_charge_result:${activePendingPayment.order_id}`,
+        })
       }
 
       setShowCancelConfirmModal(false)
@@ -542,14 +566,21 @@ export default function SubscriptionPage() {
       }
 
       if (typeof window !== 'undefined') {
-        try {
-          if (previousOrderId && previousOrderId !== result.orderId) {
-            sessionStorage.removeItem(`fluxa_charge_result:${previousOrderId}`)
-          }
-          if (result.orderId) {
-            sessionStorage.setItem(`fluxa_charge_result:${result.orderId}`, JSON.stringify(result))
-          }
-        } catch {}
+        if (previousOrderId && previousOrderId !== result.orderId) {
+          void secureRemoveItem('session', `charge_result:${previousOrderId}`, {
+            scope: 'sec',
+            legacyKey: `fluxa_charge_result:${previousOrderId}`,
+          })
+        }
+        if (result.orderId) {
+          void secureSetItem(
+            'session',
+            `charge_result:${result.orderId}`,
+            result,
+            'sec',
+            `fluxa_charge_result:${result.orderId}`
+          )
+        }
       }
 
       setChargeResult(result)
@@ -1080,7 +1111,10 @@ export default function SubscriptionPage() {
                                   setChargeResult(null)
                                   setSelectedMethod(null)
                                   if (typeof window !== 'undefined') {
-                                    sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
+                                    void secureRemoveItem('session', `charge_result:${activePendingPayment.order_id}`, {
+                                      scope: 'sec',
+                                      legacyKey: `fluxa_charge_result:${activePendingPayment.order_id}`,
+                                    })
                                   }
                                 }}
                               >
@@ -1291,9 +1325,10 @@ export default function SubscriptionPage() {
                       setQrImageError(false)
                       setLoadedQrKey(null)
                       if (typeof window !== 'undefined') {
-                        try {
-                          sessionStorage.removeItem(`fluxa_charge_result:${activePendingPayment.order_id}`)
-                        } catch {}
+                        void secureRemoveItem('session', `charge_result:${activePendingPayment.order_id}`, {
+                          scope: 'sec',
+                          legacyKey: `fluxa_charge_result:${activePendingPayment.order_id}`,
+                        })
                       }
                     }}
                   >

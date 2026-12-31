@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import LoginForm from "@/components/auth/LoginForm";
+import { RouteContextSync } from "@/components/providers/ResolvedRouteProvider";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string | string[] }>;
+  searchParams: Promise<{
+    status?: string | string[];
+    redirect?: string | string[];
+  }>;
 }) {
   const supabase = await createClient();
   const {
@@ -15,6 +19,9 @@ export default async function LoginPage({
   const queryStatus = Array.isArray(params.status)
     ? params.status[0]
     : params.status;
+  const queryRedirect = Array.isArray(params.redirect)
+    ? params.redirect[0]
+    : params.redirect;
   let registrationStatus: "pending" | "rejected" | "oauth_error" | null =
     queryStatus === "pending" ||
     queryStatus === "rejected" ||
@@ -53,5 +60,13 @@ export default async function LoginPage({
     }
   }
 
-  return <LoginForm registrationStatus={registrationStatus} />;
+  return (
+    <>
+      <RouteContextSync pathname="/login" />
+      <LoginForm
+        registrationStatus={registrationStatus}
+        initialRedirect={typeof queryRedirect === "string" ? queryRedirect : null}
+      />
+    </>
+  );
 }

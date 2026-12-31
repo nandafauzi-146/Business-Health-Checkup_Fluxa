@@ -6,10 +6,12 @@ import Topbar from '@/components/layout/Topbar'
 import ChatAI from '@/components/owner/ChatAI'
 import DashboardTour from '@/components/onboarding/DashboardTour'
 import UserScopedSWRProvider from '@/components/providers/UserScopedSWRProvider'
+import { RouteContextSync } from '@/components/providers/ResolvedRouteProvider'
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   const headersList = await headers()
-  const pathname = headersList.get('x-pathname') || headersList.get('x-next-url') || headersList.get('x-invoke-path') || ''
+  const pathname = headersList.get('x-pathname') || headersList.get('x-next-url') || headersList.get('x-invoke-path') || '/owner'
+  const search = headersList.get('x-search') || ''
   const isSubscriptionPage = pathname.includes('/owner/langganan')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -53,6 +55,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
 
   return (
     <UserScopedSWRProvider userId={user.id}>
+    <RouteContextSync pathname={pathname} search={search} />
     <div className="app-layout" data-role="owner">
       <Sidebar role="owner" userName={profile.full_name || 'Owner'} accessLocked={accessLocked || isPendingSubscriber} />
       <div className="main-area">

@@ -1,9 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { usePathname } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { useResolvedRoute } from '@/components/providers/ResolvedRouteProvider'
+import { secureGetItem, secureSetItem } from '@/lib/secure-storage'
 import styles from './dashboard-tour.module.css'
 
 export type TourRole = 'owner' | 'admin' | 'kasir'
@@ -244,7 +246,9 @@ export default function DashboardTour({
   userName,
   accessLocked = false,
 }: DashboardTourProps) {
-  const pathname = usePathname()
+  const router = useRouter()
+  const { pathname, search } = useResolvedRoute()
+  const tourParamConsumedRef = useRef(false)
   const maskId = `fluxa-tour-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const rootRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -260,15 +264,12 @@ export default function DashboardTour({
 
   const steps = useMemo(() => TOUR_STEPS[role], [role])
   const currentStep = steps[stepIndex] ?? null
+  const logicalStorageKey = `onboarding_done_v1:${userId}`
   const storageKey = `fluxa_onboarding_done_v1:${userId}`
   const isDashboardRoot = pathname === `/${role}`
 
   const persistCompletion = useCallback(() => {
-    try {
-      window.localStorage.setItem(storageKey, 'true')
-    } catch {
-      // ignore storage errors
-    }
+    void secureSetItem('local', logicalStorageKey, true, 'pref', storageKey)
     try {
       const supabase = createClient()
       void supabase.auth.updateUser({
@@ -279,7 +280,7 @@ export default function DashboardTour({
     } catch {
       // ignore client init errors
     }
-  }, [storageKey])
+  }, [logicalStorageKey, storageKey])
 
   const openTour = useCallback(() => {
     previousFocusRef.current = document.activeElement instanceof HTMLElement
@@ -305,28 +306,31 @@ export default function DashboardTour({
   useEffect(() => {
     if (!isDashboardRoot || accessLocked) return
 
-    const url = new URL(window.location.href)
-    if (url.searchParams.get('tour') === '1') {
-      url.searchParams.delete('tour')
-      const cleanPath = `${url.pathname}${url.search}${url.hash}`
-      window.history.replaceState(window.history.state, '', cleanPath)
+    const params = new URLSearchParams(search || (typeof window !== 'undefined' ? window.location.search : ''))
+    if (params.get('tour') === '1' && !tourParamConsumedRef.current) {
+      tourParamConsumedRef.current = true
+      router.replace(`/${role}`)
       const timer = window.setTimeout(() => openTour(), 80)
       return () => window.clearTimeout(timer)
     }
 
-    let locallyDone = false
-    try {
-      locallyDone = window.localStorage.getItem(storageKey) === 'true'
-    } catch {
-      locallyDone = false
-    }
+    if (!shouldAutoStart) return undefined
 
-    if (shouldAutoStart && !locallyDone) {
-      const timer = window.setTimeout(() => openTour(), 600)
-      return () => window.clearTimeout(timer)
+    let cancelled = false
+    let timer: number | undefined
+    void secureGetItem<boolean>('local', logicalStorageKey, {
+      scope: 'pref',
+      legacyKey: storageKey,
+    }).then((locallyDone) => {
+      if (cancelled || locallyDone === true) return
+      timer = window.setTimeout(() => openTour(), 600)
+    })
+
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
     }
-    return undefined
-  }, [isDashboardRoot, accessLocked, shouldAutoStart, storageKey, openTour])
+  }, [isDashboardRoot, accessLocked, shouldAutoStart, logicalStorageKey, storageKey, search, role, router, openTour])
 
   // Manual replay listener
   useEffect(() => {

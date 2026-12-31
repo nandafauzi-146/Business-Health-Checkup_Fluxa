@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard, StatusTag, KpiCard, FormatRupiah } from '@/components/ui/Cards'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
+import { secureSetItem } from '@/lib/secure-storage'
 
 export interface Promotion {
   id: string
@@ -66,11 +67,11 @@ export default function AdminDiscountsClient({ initialPromotions }: { initialPro
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
 
-  // Sinkronisasi promo aktif ke localStorage & event real-time → langsung aktif di POS Kasir
+  // Sinkronisasi promo aktif ke encrypted localStorage & event real-time → langsung aktif di POS Kasir
   const syncToLocalStorage = (updated: Promotion[]) => {
     try {
       const active = updated.filter(p => isAvailableToCashier(p))
-      localStorage.setItem('fluxa_active_promotions', JSON.stringify(active))
+      void secureSetItem('local', 'active_promotions', active, 'sec', 'fluxa_active_promotions')
       window.dispatchEvent(new CustomEvent('fluxa_promotions_updated', { detail: active }))
     } catch {}
   }

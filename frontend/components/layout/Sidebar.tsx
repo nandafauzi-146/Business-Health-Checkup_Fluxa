@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useResolvedRoute } from '@/components/providers/ResolvedRouteProvider'
+import { clearSensitiveSecureStorage, secureGetItem, secureSetItem } from '@/lib/secure-storage'
 import { createClient } from '@/lib/supabase/client'
 import BrandLogo from '@/components/ui/BrandLogo'
 import {
@@ -37,7 +39,7 @@ const TOUR_ATTR_BY_HREF: Record<string, string> = {
 }
 
 export default function Sidebar({ role, userName, activeShift: initialShift, accessLocked = false }: SidebarProps) {
-  const pathname = usePathname()
+  const { pathname, setOptimisticPath } = useResolvedRoute()
   const router = useRouter()
   const supabase = createClient()
   const [loggingOut, setLoggingOut] = useState(false)
@@ -63,24 +65,24 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
   }, [refundRequestsError])
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('fluxa_sidebar_pinned')
-      if (saved !== null) {
-        setPinnedOpen(saved === 'true')
+    let active = true
+    void secureGetItem<boolean>('local', 'sidebar_pinned', {
+      scope: 'pref',
+      legacyKey: 'fluxa_sidebar_pinned',
+    }).then((saved) => {
+      if (active && typeof saved === 'boolean') {
+        setPinnedOpen(saved)
       }
-    } catch {
-      // ignore
+    })
+    return () => {
+      active = false
     }
   }, [])
 
   const togglePinned = () => {
     setPinnedOpen((pinned) => {
       const next = !pinned
-      try {
-        localStorage.setItem('fluxa_sidebar_pinned', String(next))
-      } catch {
-        // ignore
-      }
+      void secureSetItem('local', 'sidebar_pinned', next, 'pref', 'fluxa_sidebar_pinned')
       return next
     })
   }
@@ -186,20 +188,7 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
 
   const doLogout = async () => {
     setLoggingOut(true)
-    try {
-      for (const key of Object.keys(window.localStorage)) {
-        if (key.startsWith('fluxa_notifications_') || key.startsWith('fluxa_active_promotions')) {
-          window.localStorage.removeItem(key)
-        }
-      }
-      for (const key of Object.keys(window.sessionStorage)) {
-        if (key.startsWith('fluxa_ai_narration_cache:')) {
-          window.sessionStorage.removeItem(key)
-        }
-      }
-    } catch {
-      // ignore storage cleanup errors
-    }
+    clearSensitiveSecureStorage()
     await supabase.auth.signOut()
     router.push('/login')
   }
@@ -360,7 +349,12 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
         {/* Logo + User */}
         <div className="sidebar-identity">
           <div className="sidebar-brand-row">
-            <Link className="sidebar-brand" href={dashboardHref} aria-label="Fluxa, dashboard">
+            <Link
+              className="sidebar-brand"
+              href={dashboardHref}
+              aria-label="Fluxa, dashboard"
+              onClick={() => setOptimisticPath(dashboardHref)}
+            >
               <BrandLogo size={32} />
               <span className="sidebar-label sidebar-brand-name">Fluxa</span>
             </Link>
@@ -470,7 +464,10 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
                                 aria-label={child.label}
                                 aria-current={childIsActive ? 'page' : undefined}
                                 title={isExpanded ? undefined : child.label}
-                                onClick={closeMobileSidebar}
+                                onClick={() => {
+                                  setOptimisticPath(child.href)
+                                  closeMobileSidebar()
+                                }}
                               >
                                 <span style={{ color: childIsActive ? 'var(--acc)' : 'var(--mute)', flexShrink: 0 }}>
                                   {child.icon}
@@ -499,7 +496,10 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     title={isExpanded ? undefined : item.label}
-                    onClick={closeMobileSidebar}
+                    onClick={() => {
+                      setOptimisticPath(item.href)
+                      closeMobileSidebar()
+                    }}
                   >
                     <span style={{ color: isActive ? 'var(--acc)' : 'var(--mute)', flexShrink: 0 }}>
                       {item.icon}

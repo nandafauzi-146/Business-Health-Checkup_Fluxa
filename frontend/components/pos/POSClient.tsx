@@ -8,6 +8,12 @@ import { fetchShiftExpenses } from '@/lib/cash-reconciliation'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { fetchActivePromotions } from '@/lib/active-promotions'
 import { convertUnit, calculateCartSharedIngredients, type CartProductRequirement } from '@/lib/unit-conversion'
+import {
+  decryptStorageEventValue,
+  hashStorageKey,
+  secureGetItem,
+  secureSetItem,
+} from '@/lib/secure-storage'
 
 function formatRp(n: number) {
   return 'Rp' + new Intl.NumberFormat('id-ID').format(n)
@@ -182,12 +188,18 @@ export default function POSClient({
   }
 
   useEffect(() => {
+    let productsUpdatedKey: string | null = null
+    void hashStorageKey('products_updated', 'pref').then((key) => {
+      productsUpdatedKey = key
+    })
     const handleRefresh = () => { void refreshProducts() }
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') handleRefresh()
     }
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === 'fluxa_products_updated') handleRefresh()
+      if (event.key === 'fluxa_products_updated' || (productsUpdatedKey && event.key === productsUpdatedKey)) {
+        handleRefresh()
+      }
     }
     const refreshInterval = window.setInterval(handleRefresh, 30_000)
     window.addEventListener('focus', handleRefresh)
@@ -247,13 +259,16 @@ export default function POSClient({
       const promos: Promotion[] = await fetchActivePromotions(supabase)
       setPromotions(promos)
       setPromoLoadError('')
-      localStorage.setItem('fluxa_active_promotions', JSON.stringify(promos))
+      void secureSetItem('local', 'active_promotions', promos, 'sec', 'fluxa_active_promotions')
     } catch (err) {
       const message = getUserFacingError(err, 'Promo belum dapat dimuat. Silakan coba lagi.')
       console.warn('Could not refresh active promotions; keeping the last available list:', message)
       setPromoLoadError(message)
       try {
-        const cachedPromotions: unknown = JSON.parse(localStorage.getItem('fluxa_active_promotions') || '[]')
+        const cachedPromotions = await secureGetItem<Promotion[]>('local', 'active_promotions', {
+          scope: 'sec',
+          legacyKey: 'fluxa_active_promotions',
+        })
         if (Array.isArray(cachedPromotions)) {
           setPromotions(current => current.length > 0 ? current : cachedPromotions)
         }
@@ -267,14 +282,21 @@ export default function POSClient({
     setIsMounted(true)
     fetchPromos()
 
-    // Listen perubahan dari admin (localStorage event lintas tab)
+    let activePromosHashedKey: string | null = null
+    void hashStorageKey('active_promotions', 'sec').then((key) => {
+      activePromosHashedKey = key
+    })
+
+    // Listen perubahan dari admin (encrypted localStorage event lintas tab)
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'fluxa_active_promotions') {
-        try {
-          setPromotions(e.newValue ? JSON.parse(e.newValue) : [])
-        } catch (err) {
-          console.error('Could not sync cached promotions:', err)
-        }
+      if (activePromosHashedKey && e.key === activePromosHashedKey) {
+        void decryptStorageEventValue<Promotion[]>(e.newValue, 'sec').then((decrypted) => {
+          if (Array.isArray(decrypted)) {
+            setPromotions(decrypted)
+          } else if (e.newValue === null) {
+            setPromotions([])
+          }
+        })
       }
     }
 
