@@ -1,4 +1,5 @@
 import defaultContent from '@/content/landing-default.json'
+import { tryGetSupabaseAdminClient } from '@backend/index'
 import { getSuperAdminServiceClient } from '@/lib/supabase/super-admin'
 
 export interface HeroContent {
@@ -63,12 +64,23 @@ export interface FAQItem {
 }
 
 export interface PackageItem {
+  id?: string
   name: string
   description: string
   priceLabel: string
   priceSublabel: string
   featured?: boolean
   badge?: string
+  features: string[]
+}
+
+export interface PublicSubscriptionPlan {
+  id: string
+  name: string
+  description: string
+  price: number
+  duration_days: number
+  max_users: number
   features: string[]
 }
 
@@ -118,32 +130,117 @@ function pickAllowedCMSFields(raw: Record<string, unknown>): Partial<LandingCMSC
   return allowed
 }
 
-export async function getLandingCMSContent(): Promise<LandingCMSContent> {
+function stripEmDash<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value.replace(/(\S)[ \t]*\u2014[ \t]*(\S)/g, '$1, $2').replace(/\u2014/g, '').trim() as T
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripEmDash(item)) as T
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = stripEmDash(v)
+    }
+    return out as T
+  }
+  return value
+}
+
+const MAX_CMS_BYTES = 100_000
+
+function isValidString(value: unknown, maxLen: number): value is string {
+  return typeof value === 'string' && value.length <= maxLen
+}
+
+function validateCMSSchema(raw: Record<string, unknown>): string | null {
+  try {
+    if (JSON.stringify(raw).length > MAX_CMS_BYTES) {
+      return 'Ukuran data CMS melebihi batas maksimal 100KB.'
+    }
+  } catch {
+    return 'Format data CMS tidak valid.'
+  }
+
+  if (raw.hero !== undefined) {
+    if (!raw.hero || typeof raw.hero !== 'object' || Array.isArray(raw.hero)) return 'Data Hero tidak valid.'
+    const hero = raw.hero as Record<string, unknown>
+    for (const key of ['eyebrow', 'badge', 'title', 'titleHighlight', 'description', 'ctaText', 'ctaSecondaryText', 'trustNote']) {
+      if (hero[key] !== undefined && !isValidString(hero[key], 1000)) return `Field hero.${key} tidak valid.`
+    }
+  }
+  if (raw.features !== undefined) {
+    if (!Array.isArray(raw.features) || raw.features.length > 20) return 'Daftar fitur maksimal 20 item.'
+    for (const item of raw.features) {
+      if (!item || typeof item !== 'object' || !isValidString((item as Record<string, unknown>).title, 200) || !isValidString((item as Record<string, unknown>).description, 1000)) {
+        return 'Item fitur tidak valid.'
+      }
+    }
+  }
+  if (raw.steps !== undefined) {
+    if (!Array.isArray(raw.steps) || raw.steps.length > 20) return 'Daftar langkah maksimal 20 item.'
+  }
+  if (raw.faqs !== undefined) {
+    if (!Array.isArray(raw.faqs) || raw.faqs.length > 50) return 'Daftar FAQ maksimal 50 item.'
+    for (const item of raw.faqs) {
+      if (!item || typeof item !== 'object' || !isValidString((item as Record<string, unknown>).question, 500) || !isValidString((item as Record<string, unknown>).answer, 2000)) {
+        return 'Item FAQ tidak valid.'
+      }
+    }
+  }
+  if (raw.contact !== undefined) {
+    if (!raw.contact || typeof raw.contact !== 'object' || Array.isArray(raw.contact)) return 'Data kontak tidak valid.'
+    const contact = raw.contact as Record<string, unknown>
+    if (contact.whatsappNumber !== undefined && (typeof contact.whatsappNumber !== 'string' || contact.whatsappNumber.length > 25)) {
+      return 'Nomor WhatsApp tidak valid.'
+    }
+  }
+  if (raw.pricing !== undefined) {
+    if (!raw.pricing || typeof raw.pricing !== 'object' || Array.isArray(raw.pricing)) return 'Data pricing tidak valid.'
+    const pricing = raw.pricing as Record<string, unknown>
+    if (pricing.packages !== undefined && (!Array.isArray(pricing.packages) || pricing.packages.length > 10)) {
+      return 'Daftar paket maksimal 10 item.'
+    }
+  }
+  return null
+}
+
+export async function getLandingCMSContent(includeMeta = false): Promise<LandingCMSContent> {
   const fallback = getDefaultLandingContent()
 
   // 1. Read authoritative CMS content from Supabase (whitelisting only public fields)
-  try {
-    const admin = getSuperAdminServiceClient()
-    const { data, error } = await admin
-      .from('landing_cms_content')
-      .select('content, updated_at, updated_by')
-      .eq('id', 'default')
-      .maybeSingle()
+  const admin = tryGetSupabaseAdminClient()
+  if (admin) {
+    try {
+      const { data, error } = await admin
+        .from('landing_cms_content')
+        .select('content, updated_at, updated_by')
+        .eq('id', 'default')
+        .maybeSingle()
 
-    if (!error && data?.content && typeof data.content === 'object') {
-      return {
-        ...fallback,
-        ...pickAllowedCMSFields(data.content as Record<string, unknown>),
-        updatedAt: data.updated_at,
-        updatedBy: data.updated_by,
+      if (error) {
+        console.error('Supabase landing_cms_content read error:', error.message)
+      } else if (data?.content && typeof data.content === 'object') {
+        const merged = stripEmDash({
+          ...fallback,
+          ...pickAllowedCMSFields(data.content as Record<string, unknown>),
+          updatedAt: data.updated_at,
+          ...(includeMeta ? { updatedBy: data.updated_by } : {}),
+        })
+        if (!includeMeta) {
+          delete merged.updatedBy
+        }
+        return merged
       }
+    } catch (err) {
+      console.error('Supabase landing_cms_content connection error:', err)
     }
-  } catch {
-    // Fallback to static default if database unavailable
   }
 
   // 2. Fallback to factory default (avoid reading mutable disk JSON on serverless)
-  return fallback
+  const clean = stripEmDash(fallback)
+  if (!includeMeta) delete clean.updatedBy
+  return clean
 }
 
 export async function saveLandingCMSContent(
@@ -151,6 +248,11 @@ export async function saveLandingCMSContent(
   userId?: string | null
 ): Promise<{ success: boolean; data: LandingCMSContent; error?: string }> {
   const cleanFields = pickAllowedCMSFields(content as unknown as Record<string, unknown>)
+  const validationError = validateCMSSchema(cleanFields as unknown as Record<string, unknown>)
+  if (validationError) {
+    return { success: false, data: getDefaultLandingContent(), error: validationError }
+  }
+
   const payload: LandingCMSContent = {
     ...getDefaultLandingContent(),
     ...cleanFields,
@@ -183,7 +285,40 @@ export async function saveLandingCMSContent(
 
 export async function resetLandingCMSContent(
   userId?: string | null
-): Promise<{ success: boolean; data: LandingCMSContent }> {
+): Promise<{ success: boolean; data: LandingCMSContent; error?: string }> {
   const factory = getDefaultLandingContent()
   return await saveLandingCMSContent(factory, userId)
+}
+
+export async function getPublicSubscriptionPlans(): Promise<PublicSubscriptionPlan[]> {
+  const admin = tryGetSupabaseAdminClient()
+  if (!admin) return []
+
+  try {
+    const { data, error } = await admin
+      .from('subscription_plans')
+      .select('id, name, description, price, duration_days, max_users, features')
+      .eq('is_active', true)
+      .order('price', { ascending: true })
+
+    if (error) {
+      console.error('getPublicSubscriptionPlans error:', error.message)
+      return []
+    }
+    if (!Array.isArray(data)) return []
+    return stripEmDash(
+      data.map((plan) => ({
+        id: String(plan.id),
+        name: String(plan.name ?? ''),
+        description: String(plan.description ?? ''),
+        price: Number(plan.price ?? 0),
+        duration_days: Number(plan.duration_days ?? 30),
+        max_users: Number(plan.max_users ?? 1),
+        features: Array.isArray(plan.features) ? plan.features.map(String) : [],
+      }))
+    )
+  } catch (err) {
+    console.error('getPublicSubscriptionPlans connection error:', err)
+    return []
+  }
 }

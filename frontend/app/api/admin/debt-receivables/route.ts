@@ -19,21 +19,44 @@ async function requireAdminOrOwner() {
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) return null
+  if (!user) return { status: 401 as const, error: 'Silakan login terlebih dahulu.' }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role, approval_status, business_id')
     .eq('id', user.id)
     .single()
 
-  if (!profile || profile.approval_status !== 'approved') return null
-  if (!['admin', 'owner'].includes(profile.role)) return null
+  if (profileError || !profile || profile.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
+    return { status: 403 as const, error: 'Akses ditolak. Hanya admin atau owner yang dapat mengelola hutang/piutang.' }
+  }
 
   const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
-  if (accessErr || !hasAccess) return null
+  if (accessErr || !hasAccess) {
+    return { status: 403 as const, error: 'Masa aktif atau langganan usaha telah berakhir.' }
+  }
 
-  return { user, profile, supabase }
+  return { status: 200 as const, user, profile, supabase }
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const INT4_MAX = 2_147_483_647
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function parseStrictPositiveInt4(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 1 && value <= INT4_MAX ? value : null
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const num = Number(value.trim())
+    return Number.isInteger(num) && num >= 1 && num <= INT4_MAX ? num : null
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -42,8 +65,8 @@ async function requireAdminOrOwner() {
 export async function POST(req: NextRequest) {
   try {
     const auth = await requireAdminOrOwner()
-    if (!auth) {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya admin atau owner yang dapat mencatat hutang/piutang.' }, { status: 403 })
+    if (auth.status !== 200) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
 
     const { user, profile } = auth
@@ -57,13 +80,13 @@ export async function POST(req: NextRequest) {
     }
 
     let body: {
-      party_name?: string
-      type?: string
-      category?: string
-      description?: string
-      total_amount?: number | string
-      due_date?: string | null
-      note?: string | null
+      party_name?: unknown
+      type?: unknown
+      category?: unknown
+      description?: unknown
+      total_amount?: unknown
+      due_date?: unknown
+      note?: unknown
     }
     try {
       const parsed = await req.json()
@@ -74,44 +97,55 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
-    const {
-      party_name,
-      type,
-      category,
-      description,
-      total_amount,
-      due_date,
-      note,
-    } = body
 
-    // Validasi field wajib
-    if (!party_name?.trim()) {
-      return NextResponse.json({ error: 'Nama pihak (supplier/mitra) wajib diisi.' }, { status: 400 })
+    const partyName = typeof body.party_name === 'string' ? body.party_name.trim() : ''
+    const description = typeof body.description === 'string' ? body.description.trim() : ''
+    const category = body.category === undefined || body.category === null || body.category === ''
+      ? 'Supplier / Bahan Baku'
+      : typeof body.category === 'string'
+        ? body.category.trim()
+        : null
+    const type = body.type
+    const totalNum = parseStrictPositiveInt4(body.total_amount)
+    const rawDueDate = body.due_date === undefined || body.due_date === null || body.due_date === '' ? null : body.due_date
+    const rawNote = body.note === undefined || body.note === null || body.note === '' ? null : body.note
+
+    // Validasi field wajib & tipe
+    if (!partyName || partyName.length > 160) {
+      return NextResponse.json({ error: 'Nama pihak (supplier/mitra) wajib diisi (maks 160 karakter).' }, { status: 400 })
     }
-    if (!description?.trim()) {
-      return NextResponse.json({ error: 'Keterangan/deskripsi wajib diisi.' }, { status: 400 })
+    if (!description || description.length > 500) {
+      return NextResponse.json({ error: 'Keterangan/deskripsi wajib diisi (maks 500 karakter).' }, { status: 400 })
     }
-    if (!type || !['payable', 'receivable'].includes(type)) {
+    if (category === null || !category || category.length > 100) {
+      return NextResponse.json({ error: 'Kategori tidak valid (maks 100 karakter).' }, { status: 400 })
+    }
+    if (type !== 'payable' && type !== 'receivable') {
       return NextResponse.json({ error: 'Jenis transaksi tidak valid. Pilih hutang atau piutang.' }, { status: 400 })
     }
-    const totalNum = typeof total_amount === 'number' ? total_amount : parseInt(String(total_amount))
-    if (isNaN(totalNum) || totalNum <= 0) {
-      return NextResponse.json({ error: 'Nominal harus berupa angka lebih dari 0.' }, { status: 400 })
+    if (totalNum === null) {
+      return NextResponse.json({ error: 'Nominal harus berupa angka bulat positif (maks Rp2.147.483.647).' }, { status: 400 })
+    }
+    if (rawDueDate !== null && (typeof rawDueDate !== 'string' || !isValidIsoDate(rawDueDate))) {
+      return NextResponse.json({ error: 'Tanggal jatuh tempo tidak valid (gunakan format YYYY-MM-DD).' }, { status: 400 })
+    }
+    if (rawNote !== null && (typeof rawNote !== 'string' || rawNote.length > 500)) {
+      return NextResponse.json({ error: 'Catatan tidak valid (maks 500 karakter).' }, { status: 400 })
     }
 
     const { data: inserted, error } = await auth.supabase
       .from('supplier_payables')
       .insert({
-        supplier_name: party_name.trim(),
-        party_name: party_name.trim(),
+        supplier_name: partyName,
+        party_name: partyName,
         type,
-        category: category?.trim() || 'Supplier / Bahan Baku',
-        description: description.trim(),
+        category,
+        description,
         total_amount: totalNum,
         paid_amount: 0,
-        due_date: due_date || null,
+        due_date: rawDueDate,
         status: 'unpaid',
-        note: note?.trim() || null,
+        note: rawNote ? rawNote.trim() || null : null,
         created_by: user.id,
         business_id: businessId,
       })
@@ -140,8 +174,8 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const auth = await requireAdminOrOwner()
-    if (!auth) {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya admin atau owner yang dapat mengubah hutang/piutang.' }, { status: 403 })
+    if (auth.status !== 200) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
 
     const businessId = auth.profile.business_id
@@ -168,45 +202,40 @@ export async function PATCH(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
-    if (typeof body.id !== 'string' || !body.id.trim()) {
+    if (typeof body.id !== 'string' || !UUID_REGEX.test(body.id.trim())) {
       return NextResponse.json({ error: 'ID hutang/piutang tidak valid.' }, { status: 400 })
     }
+    const payableId = body.id.trim()
 
     const partyName = typeof body.party_name === 'string' ? body.party_name.trim() : ''
     const category = typeof body.category === 'string' ? body.category.trim() : ''
     const description = typeof body.description === 'string' ? body.description.trim() : ''
     const type = body.type
-    const amount = typeof body.total_amount === 'number' ? body.total_amount : Number(body.total_amount)
-    const dueDate = body.due_date === '' || body.due_date === null ? null : body.due_date
-    const note = body.note === null || body.note === '' ? null : body.note
+    const amount = parseStrictPositiveInt4(body.total_amount)
+    const dueDate = body.due_date === undefined || body.due_date === '' || body.due_date === null ? null : body.due_date
+    const note = body.note === undefined || body.note === null || body.note === '' ? null : body.note
 
-    if (!partyName || !category || !description) {
-      return NextResponse.json({ error: 'Nama pihak, kategori, dan keterangan wajib diisi.' }, { status: 400 })
+    if (!partyName || partyName.length > 160 || !category || category.length > 100 || !description || description.length > 500) {
+      return NextResponse.json({ error: 'Nama pihak, kategori, dan keterangan wajib diisi sesuai batas karakter.' }, { status: 400 })
     }
     if (type !== 'payable' && type !== 'receivable') {
       return NextResponse.json({ error: 'Jenis transaksi tidak valid.' }, { status: 400 })
     }
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      return NextResponse.json({ error: 'Nominal harus berupa angka bulat lebih dari 0.' }, { status: 400 })
+    if (amount === null) {
+      return NextResponse.json({ error: 'Nominal harus berupa angka bulat positif (maks Rp2.147.483.647).' }, { status: 400 })
     }
-    if (dueDate !== null) {
-      if (typeof dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-        return NextResponse.json({ error: 'Tanggal jatuh tempo tidak valid.' }, { status: 400 })
-      }
-      const parsedDueDate = new Date(`${dueDate}T00:00:00.000Z`)
-      if (Number.isNaN(parsedDueDate.getTime()) || parsedDueDate.toISOString().slice(0, 10) !== dueDate) {
-        return NextResponse.json({ error: 'Tanggal jatuh tempo tidak valid.' }, { status: 400 })
-      }
+    if (dueDate !== null && (typeof dueDate !== 'string' || !isValidIsoDate(dueDate))) {
+      return NextResponse.json({ error: 'Tanggal jatuh tempo tidak valid.' }, { status: 400 })
     }
-    if (note !== null && typeof note !== 'string') {
-      return NextResponse.json({ error: 'Catatan tidak valid.' }, { status: 400 })
+    if (note !== null && (typeof note !== 'string' || note.length > 500)) {
+      return NextResponse.json({ error: 'Catatan tidak valid (maks 500 karakter).' }, { status: 400 })
     }
 
     const admin = getServiceClient()
     const { data: current, error: currentError } = await admin
       .from('supplier_payables')
       .select('id, type, total_amount, paid_amount, status, updated_at')
-      .eq('id', body.id)
+      .eq('id', payableId)
       .eq('business_id', businessId)
       .maybeSingle()
     if (currentError) throw currentError
@@ -218,7 +247,7 @@ export async function PATCH(req: NextRequest) {
     const { count: paymentCount, error: paymentError } = await admin
       .from('supplier_payments')
       .select('id', { count: 'exact', head: true })
-      .eq('supplier_payable_id', body.id)
+      .eq('supplier_payable_id', payableId)
     if (paymentError) throw paymentError
     const hasPaymentHistory = (paymentCount ?? 0) > 0 || current.paid_amount > 0 || current.status !== 'unpaid'
     if (hasPaymentHistory && (amount !== current.total_amount || type !== current.type)) {
@@ -239,7 +268,7 @@ export async function PATCH(req: NextRequest) {
         due_date: dueDate,
         note: typeof note === 'string' ? note.trim() || null : null,
       })
-      .eq('id', body.id)
+      .eq('id', payableId)
       .eq('business_id', businessId)
       .eq('paid_amount', current.paid_amount)
       .eq('status', current.status)
@@ -264,8 +293,8 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const auth = await requireAdminOrOwner()
-    if (!auth) {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya admin atau owner yang dapat menghapus hutang/piutang.' }, { status: 403 })
+    if (auth.status !== 200) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
 
     const businessId = auth.profile.business_id
@@ -283,15 +312,16 @@ export async function DELETE(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 })
     }
-    if (typeof body.id !== 'string' || !body.id.trim()) {
+    if (typeof body.id !== 'string' || !UUID_REGEX.test(body.id.trim())) {
       return NextResponse.json({ error: 'ID hutang/piutang tidak valid.' }, { status: 400 })
     }
+    const payableId = body.id.trim()
 
     const admin = getServiceClient()
     const { data: current, error: currentError } = await admin
       .from('supplier_payables')
       .select('id, paid_amount, status')
-      .eq('id', body.id)
+      .eq('id', payableId)
       .eq('business_id', businessId)
       .maybeSingle()
     if (currentError) throw currentError
@@ -300,7 +330,7 @@ export async function DELETE(req: NextRequest) {
     const { count: paymentCount, error: paymentError } = await admin
       .from('supplier_payments')
       .select('id', { count: 'exact', head: true })
-      .eq('supplier_payable_id', body.id)
+      .eq('supplier_payable_id', payableId)
     if (paymentError) throw paymentError
     if ((paymentCount ?? 0) > 0 || current.paid_amount > 0 || current.status !== 'unpaid') {
       return NextResponse.json({
@@ -311,7 +341,7 @@ export async function DELETE(req: NextRequest) {
     const { data: deleted, error: deleteError } = await admin
       .from('supplier_payables')
       .delete()
-      .eq('id', body.id)
+      .eq('id', payableId)
       .eq('business_id', businessId)
       .eq('paid_amount', 0)
       .eq('status', 'unpaid')

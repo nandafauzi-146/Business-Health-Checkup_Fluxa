@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server'
 import {
   fetchMidtransTransactionStatus,
   getMidtransConfig,
+  isPartialDisputeStatus,
   mapMidtransStatus,
+  parseMidtransTimestamp,
   verifyMidtransSignature,
+  verifyMidtransTransactionMatch,
 } from '@/lib/midtrans'
 import { getSupabaseAdminClient } from '@backend/index'
 import { applySubscriptionPayment } from '@/lib/subscription-payment-sync'
@@ -21,6 +24,14 @@ type MidtransNotification = {
 
 export async function handleMidtransWebhookNotification(request: Request, endpointLabel: string) {
   try {
+    const contentLengthHeader = request.headers.get('content-length')
+    if (contentLengthHeader) {
+      const declaredLength = Number.parseInt(contentLengthHeader, 10)
+      if (Number.isFinite(declaredLength) && declaredLength > 32_768) {
+        return NextResponse.json({ error: 'Notifikasi terlalu besar.' }, { status: 413 })
+      }
+    }
+
     const text = await request.text()
     if (text.length > 32_768) {
       return NextResponse.json({ error: 'Notifikasi terlalu besar.' }, { status: 413 })
@@ -28,7 +39,11 @@ export async function handleMidtransWebhookNotification(request: Request, endpoi
 
     let notification: MidtransNotification
     try {
-      notification = JSON.parse(text) as MidtransNotification
+      const parsed: unknown = JSON.parse(text)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Format notifikasi tidak valid.' }, { status: 400 })
+      }
+      notification = parsed as MidtransNotification
     } catch {
       return NextResponse.json({ error: 'Format notifikasi tidak valid.' }, { status: 400 })
     }
@@ -51,7 +66,7 @@ export async function handleMidtransWebhookNotification(request: Request, endpoi
     const admin = getSupabaseAdminClient()
     const { data: payment, error: paymentError } = await admin
       .from('subscription_payments')
-      .select('id, amount, status')
+      .select('id, order_id, amount, status')
       .eq('order_id', orderId)
       .maybeSingle()
     if (paymentError) throw paymentError
@@ -70,18 +85,32 @@ export async function handleMidtransWebhookNotification(request: Request, endpoi
     }
 
     const result = midtransRes.data
-    const verifiedGross = typeof result.gross_amount === 'string'
-      ? Math.round(Number.parseFloat(result.gross_amount))
-      : typeof result.gross_amount === 'number'
-        ? Math.round(result.gross_amount)
-        : Number.NaN
-
-    if (result.order_id !== orderId || !Number.isFinite(verifiedGross) || verifiedGross !== payment.amount) {
+    if (!verifyMidtransTransactionMatch(result, payment)) {
       return NextResponse.json({ error: 'Detail transaksi tidak cocok.' }, { status: 400 })
     }
 
-    if (result.transaction_status === 'partial_refund') {
-      return NextResponse.json({ error: 'Refund parsial perlu rekonsiliasi manual.' }, { status: 422 })
+    if (isPartialDisputeStatus(result.transaction_status)) {
+      console.warn('Partial refund/chargeback dispute received from Midtrans:', {
+        orderId,
+        transactionStatus: result.transaction_status,
+        transactionId: result.transaction_id ?? null,
+      })
+      const { error: disputeAuditErr } = await admin.from('audit_logs').insert({
+        action: 'MIDTRANS_PARTIAL_DISPUTE_ALERT',
+        table_name: 'subscription_payments',
+        record_id: payment.id,
+        old_data: { status: payment.status },
+        new_data: {
+          order_id: orderId,
+          transaction_status: result.transaction_status,
+          transaction_id: typeof result.transaction_id === 'string' ? result.transaction_id : null,
+          endpoint: endpointLabel,
+        },
+      })
+      if (disputeAuditErr) {
+        console.error('Failed to write MIDTRANS_PARTIAL_DISPUTE_ALERT audit log:', disputeAuditErr)
+      }
+      return NextResponse.json({ received: true, manualReviewRequired: true })
     }
 
     const status = mapMidtransStatus(result.transaction_status, result.fraud_status)
@@ -97,7 +126,7 @@ export async function handleMidtransWebhookNotification(request: Request, endpoi
       orderId,
       status,
       transactionId: typeof result.transaction_id === 'string' ? result.transaction_id : null,
-      paidAt: typeof result.transaction_time === 'string' ? result.transaction_time : null,
+      paidAt: parseMidtransTimestamp(result.transaction_time),
     })
 
     if (!applyResult.success) {
@@ -105,22 +134,21 @@ export async function handleMidtransWebhookNotification(request: Request, endpoi
       return NextResponse.json({ error: 'Status pembayaran gagal diterapkan.' }, { status: 500 })
     }
 
-    try {
-      await admin.from('audit_logs').insert({
-        action: 'MIDTRANS_WEBHOOK_PROCESSED',
-        table_name: 'subscription_payments',
-        record_id: payment.id,
-        old_data: { status: payment.status },
-        new_data: {
-          status,
-          order_id: orderId,
-          transaction_id: typeof result.transaction_id === 'string' ? result.transaction_id : null,
-          payment_type: typeof result.payment_type === 'string' ? result.payment_type : 'unknown',
-          fraud_status: typeof result.fraud_status === 'string' ? result.fraud_status : null,
-          endpoint: endpointLabel,
-        },
-      })
-    } catch (auditErr) {
+    const { error: auditErr } = await admin.from('audit_logs').insert({
+      action: 'MIDTRANS_WEBHOOK_PROCESSED',
+      table_name: 'subscription_payments',
+      record_id: payment.id,
+      old_data: { status: payment.status },
+      new_data: {
+        status,
+        order_id: orderId,
+        transaction_id: typeof result.transaction_id === 'string' ? result.transaction_id : null,
+        payment_type: typeof result.payment_type === 'string' ? result.payment_type : 'unknown',
+        fraud_status: typeof result.fraud_status === 'string' ? result.fraud_status : null,
+        endpoint: endpointLabel,
+      },
+    })
+    if (auditErr) {
       console.error('Audit log for midtrans webhook failed (non-fatal):', auditErr)
     }
 

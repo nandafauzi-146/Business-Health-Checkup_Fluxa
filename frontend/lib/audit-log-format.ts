@@ -315,9 +315,9 @@ export function auditChanges(oldData: unknown, newData: unknown): AuditChange[] 
     const oldValue = beforeMap.get(key)
     const newValue = afterMap.get(key)
     if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return []
-    const beforeFormatted = formatValue(key.split('.').at(-1) ?? key, oldValue) ?? '—'
-    const afterFormatted = formatValue(key.split('.').at(-1) ?? key, newValue) ?? '—'
-    if (beforeFormatted === '—' && afterFormatted === '—') return []
+    const beforeFormatted = formatValue(key.split('.').at(-1) ?? key, oldValue) ?? '-'
+    const afterFormatted = formatValue(key.split('.').at(-1) ?? key, newValue) ?? '-'
+    if (beforeFormatted === '-' && afterFormatted === '-') return []
     const label = key.split('.').map((part) => auditFieldLabel(part)).join(' · ')
     return [{
       field: label,
@@ -332,8 +332,8 @@ export function summarizeAuditChange(oldData: unknown, newData: unknown, limit =
   if (changes.length === 0) return ''
 
   return changes.slice(0, limit).map((change) => {
-    if (change.before === '—') return `${change.field}: ${change.after}`
-    if (change.after === '—') return `${change.field} dihapus (sebelumnya ${change.before})`
+    if (change.before === '-') return `${change.field}: ${change.after}`
+    if (change.after === '-') return `${change.field} dihapus (sebelumnya ${change.before})`
     return `${change.field}: ${change.before} → ${change.after}`
   }).join(' · ')
 }

@@ -70,7 +70,7 @@ console.log('\n--- 5. Testing Multi-Tenant Staff Management Logic ---')
 const adminUsersPath = path.resolve('frontend/app/api/admin/users/route.ts')
 const adminUsersCode = fs.readFileSync(adminUsersPath, 'utf8')
 assert(adminUsersCode.includes('resolveCallerBusiness'), 'Extracts and verifies caller business_id')
-assert(adminUsersCode.includes('profilePayload.business_id = businessId'), 'Assigns newly created staff to caller business')
+assert(adminUsersCode.includes('profilePayload.business_id = businessId') || adminUsersCode.includes('business_id: businessId'), 'Assigns newly created staff to caller business')
 assert(adminUsersCode.includes('targetProfile.business_id !== businessId'), 'Prevents cross-tenant update/delete on foreign staff')
 
 console.log('\n--- 6. Testing Owner and Admin Pengguna Page Scoping ---')

@@ -12,8 +12,8 @@ delete from public.receivables;
 create or replace function public.create_sale(
   p_shift_id uuid,
   p_payment_method text,
-  p_discount integer,
-  p_items jsonb
+  p_discount integer default 0,
+  p_items jsonb default '[]'::jsonb
 )
 returns uuid
 language plpgsql

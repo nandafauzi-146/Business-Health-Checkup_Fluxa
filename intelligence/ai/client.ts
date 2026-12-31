@@ -18,12 +18,13 @@ export interface AiDiagnosisResponse {
 export async function generateAiHealthInsights(
   input: FinancialHealthInput,
   metrics: FinancialHealthMetrics,
-  customApiKey?: string
+  customApiKey?: string,
+  options?: { skipAi?: boolean }
 ): Promise<AiDiagnosisResponse> {
   const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
-  const prompt = buildDiagnosticPrompt(input, metrics);
 
-  if (apiKey) {
+  if (apiKey && !options?.skipAi) {
+    const prompt = buildDiagnosticPrompt(input, metrics);
     const result = await callGeminiText({
       apiKey,
       systemInstruction: BUSINESS_HEALTH_SYSTEM_PROMPT,
@@ -35,8 +36,12 @@ export async function generateAiHealthInsights(
     });
 
     if (result.ok && result.text) {
+      const cleaned = normalizeAiResponseText(result.text)
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<\/?(?:script|iframe|object|embed|style|img|svg|link|meta)[^>]*>/gi, '')
+        .trim();
       return {
-        insights: normalizeAiResponseText(result.text),
+        insights: cleaned,
         source: 'ai_llm',
         model: 'FluxAI Intelligence Engine (Live API)',
       };

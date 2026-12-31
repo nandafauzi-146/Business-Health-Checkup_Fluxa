@@ -49,8 +49,9 @@ export function calculateFinancialMetrics(input: FinancialHealthInput): Financia
 
   // 4. Cash Runway (Bulan kas mampu menanggung beban operasional & pembelian stok bulanan)
   const normalizedMonthlyOutflow = (operating_expenses + cogs) * monthlyScale;
-  const monthly_burn = input.monthly_burn_rate !== undefined
-    ? Math.max(0, input.monthly_burn_rate)
+  const rawBurnRate = input.monthly_burn_rate;
+  const monthly_burn = rawBurnRate !== undefined && Number.isFinite(Number(rawBurnRate))
+    ? Math.max(0, Number(rawBurnRate))
     : normalizedMonthlyOutflow;
 
   let cash_runway_months: number;
@@ -116,7 +117,7 @@ export function calculateFinancialMetrics(input: FinancialHealthInput): Financia
   if (totalExposure === 0) {
     debtScore = 100;
   } else {
-    const liquidityBase = Math.max(cash_on_hand, revenue, 1);
+    const liquidityBase = Math.max(cash_on_hand, revenue * monthlyScale, 1);
     const debtPressurePct = (totalExposure / liquidityBase) * 100;
     debtScore = Math.min(100, Math.max(10, Math.round(100 - debtPressurePct * 0.6)));
   }

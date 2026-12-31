@@ -26,7 +26,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="id" className={inter.variable} suppressHydrationWarning>
-      <head>
+      <body suppressHydrationWarning>
         <Script
           id="fluxa-theme-init"
           strategy="beforeInteractive"
@@ -47,8 +47,6 @@ export default function RootLayout({
             }`,
           }}
         />
-      </head>
-      <body suppressHydrationWarning>
         <ThemeProvider>
           <DynamicTitle />
           {children}

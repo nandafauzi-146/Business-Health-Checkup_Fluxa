@@ -36,11 +36,16 @@ export interface GeminiCallResult {
 function getCandidateModels(): string[] {
   const configured = process.env.GEMINI_MODEL?.trim();
   const defaults = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
     'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.0-flash',
   ];
   return configured ? [configured, ...defaults.filter((m) => m !== configured)] : defaults;
+}
+
+export function resolveGeminiEndpoint(model: string): string {
+  const encodedModel = encodeURIComponent(model);
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
 }
 
 export async function callGeminiText(options: GeminiCallOptions): Promise<GeminiCallResult> {
@@ -74,15 +79,20 @@ export async function callGeminiText(options: GeminiCallOptions): Promise<Gemini
     const attemptTimeout = Math.min(perAttemptTimeoutMs, remainingMs);
 
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const endpoint = resolveGeminiEndpoint(model);
+
+      const generationConfig: Record<string, unknown> = {
+        temperature,
+        maxOutputTokens,
+      };
+      if (model.startsWith('gemini-2.5-')) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
 
       const payload: Record<string, unknown> = {
-        system_instruction: { parts: [{ text: systemInstruction }] },
+        systemInstruction: { parts: [{ text: systemInstruction }] },
         contents,
-        generationConfig: {
-          temperature,
-          maxOutputTokens,
-        },
+        generationConfig,
       };
       if (safetySettings && safetySettings.length > 0) {
         payload.safetySettings = safetySettings;
@@ -110,14 +120,30 @@ export async function callGeminiText(options: GeminiCallOptions): Promise<Gemini
       }
 
       const result = await response.json() as {
+        promptFeedback?: { blockReason?: string };
         candidates?: Array<{
           finishReason?: string;
           content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
 
+      if (result.promptFeedback?.blockReason) {
+        return {
+          ok: false,
+          blockedBySafety: true,
+          errorMessage: 'Permintaan dibatasi oleh filter keamanan.',
+        };
+      }
+
       const candidate = result.candidates?.[0];
-      if (candidate?.finishReason === 'SAFETY' || candidate?.finishReason === 'PROHIBITED_CONTENT') {
+      const BLOCKED_FINISH_REASONS = new Set([
+        'SAFETY',
+        'PROHIBITED_CONTENT',
+        'BLOCKLIST',
+        'SPII',
+        'RECITATION',
+      ]);
+      if (candidate?.finishReason && BLOCKED_FINISH_REASONS.has(candidate.finishReason)) {
         return {
           ok: false,
           blockedBySafety: true,
@@ -151,10 +177,16 @@ export async function callGeminiText(options: GeminiCallOptions): Promise<Gemini
  * names/descriptions cannot inject fake section markers or instructions.
  */
 export function sanitizePromptData(value: unknown, maxLen = 140): string {
-  return String(value ?? '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/<\/?[a-zA-Z_-][^>]*>/g, '')
-    .replace(/={3,}|#{2,}/g, '')
+  let cleaned = String(value ?? '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g, '')
+    .replace(/[\r\n\t]+/g, ' ');
+  let prev = '';
+  while (cleaned !== prev) {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<\/?[a-zA-Z_-][^>]*>/g, '');
+  }
+  return cleaned
+    .replace(/={2,}|#{2,}/g, '')
     .trim()
     .slice(0, maxLen);
 }

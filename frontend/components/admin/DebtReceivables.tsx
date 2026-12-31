@@ -1548,7 +1548,7 @@ export default function DebtReceivablesClient({
         title="Hapus Hutang / Piutang?"
         message={deleteTarget ? (
           <span>
-            Catatan <strong>{deleteTarget.party_name}</strong> — {deleteTarget.description} akan dihapus permanen.
+            Catatan <strong>{deleteTarget.party_name}</strong> ({deleteTarget.description}) akan dihapus permanen.
             Penghapusan hanya diizinkan jika belum ada pembayaran tercatat.
           </span>
         ) : ''}

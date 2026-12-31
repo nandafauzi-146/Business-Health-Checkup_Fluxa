@@ -23,7 +23,7 @@ function escapeHtml(value: unknown) {
 
 function formatDate(value: string): string {
   const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return '—'
+  if (Number.isNaN(parsed.getTime())) return '-'
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'long',
     timeStyle: 'short',
@@ -65,7 +65,7 @@ export async function sendSubscriptionPaymentEmail({
     `Nominal: ${formattedAmount}`,
     `Nomor tagihan: ${orderId}`,
     `Waktu pembayaran: ${formattedPaidAt}`,
-    ...(endDate && endDate !== '—' ? [`Langganan aktif sampai: ${endDate}`] : []),
+    ...(endDate && endDate !== '-' ? [`Langganan aktif sampai: ${endDate}`] : []),
     '',
     `Masuk ke akun Fluxa: ${loginUrl}`,
     '',
@@ -95,7 +95,7 @@ export async function sendSubscriptionPaymentEmail({
               <div>Nominal: <strong>${escapeHtml(formattedAmount)}</strong></div>
               <div>Nomor tagihan: <strong>${escapeHtml(orderId)}</strong></div>
               <div>Waktu pembayaran: <strong>${escapeHtml(formattedPaidAt)}</strong></div>
-              ${endDate && endDate !== '—' ? `<div>Langganan aktif sampai: <strong>${escapeHtml(endDate)}</strong></div>` : ''}
+              ${endDate && endDate !== '-' ? `<div>Langganan aktif sampai: <strong>${escapeHtml(endDate)}</strong></div>` : ''}
             </div>
             <p style="margin:28px 0">
               <a href="${safeLoginUrl}" style="display:inline-block;background:#315efb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;font-weight:700">Masuk ke Fluxa</a>

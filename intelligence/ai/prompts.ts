@@ -28,11 +28,13 @@ Pedoman Utama Gaya Komunikasi & Penulisan:
 `.trim();
 
 export function buildDiagnosticPrompt(input: FinancialHealthInput, metrics: FinancialHealthMetrics): string {
+  const todayWib = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
   let payablesText = 'Tidak ada catatan utang usaha (supplier/vendor) belum lunas.';
   if (input.payable_details && input.payable_details.length > 0) {
     payablesText = input.payable_details.slice(0, 15).map((r, i) => {
       const overdueInfo = r.due_date
-        ? (new Date(r.due_date) < new Date() ? '[LEWAT JATUH TEMPO]' : `Jatuh tempo: ${sanitizePromptData(r.due_date, 20)}`)
+        ? (r.due_date.slice(0, 10) < todayWib ? '[LEWAT JATUH TEMPO]' : `Jatuh tempo: ${sanitizePromptData(r.due_date, 20)}`)
         : 'Tanpa tanggal tempo';
       const party = sanitizePromptData(r.customer_name || 'Supplier', 80);
       const note = r.note ? ` | Catatan: "${sanitizePromptData(r.note, 100)}"` : '';
@@ -44,7 +46,7 @@ export function buildDiagnosticPrompt(input: FinancialHealthInput, metrics: Fina
   if (input.receivable_details && input.receivable_details.length > 0) {
     receivablesText = input.receivable_details.slice(0, 15).map((r, i) => {
       const overdueInfo = r.due_date
-        ? (new Date(r.due_date) < new Date() ? '[LEWAT JATUH TEMPO]' : `Jatuh tempo: ${sanitizePromptData(r.due_date, 20)}`)
+        ? (r.due_date.slice(0, 10) < todayWib ? '[LEWAT JATUH TEMPO]' : `Jatuh tempo: ${sanitizePromptData(r.due_date, 20)}`)
         : 'Tanpa tanggal tempo';
       const party = sanitizePromptData(r.customer_name || 'Mitra', 80);
       const note = r.note ? ` | Catatan: "${sanitizePromptData(r.note, 100)}"` : '';
@@ -61,7 +63,13 @@ export function buildDiagnosticPrompt(input: FinancialHealthInput, metrics: Fina
 
   let productsText = 'Data stok produk standar.';
   if (input.product_details && input.product_details.length > 0) {
-    productsText = input.product_details.slice(0, 10).map((p) => {
+    const sortedProducts = [...input.product_details].sort((a, b) => {
+      const aLow = a.stock <= a.min_stock ? 0 : 1;
+      const bLow = b.stock <= b.min_stock ? 0 : 1;
+      if (aLow !== bLow) return aLow - bLow;
+      return a.stock - b.stock;
+    });
+    productsText = sortedProducts.slice(0, 10).map((p) => {
       return `- **${sanitizePromptData(p.name, 80)}**: Stok ${p.stock} (Batas Min: ${p.min_stock}) | Modal: Rp ${p.buy_price.toLocaleString('id-ID')} | Jual: Rp ${p.sell_price.toLocaleString('id-ID')}`;
     }).join('\n');
   }
@@ -108,7 +116,7 @@ ${productsText}
 
 TUGAS ANDA:
 Susun diagnosis naratif eksekutif yang luwes, enak dibaca, elegan, dan mendalam dengan format berikut:
-1. **Salam & Evaluasi Fundamental**: Sapa **${ownerGreeting}** secara langsung. Ulas performa omzet dan profitabilitas bisnis secara objektif.
+1. **Salam & Evaluasi Fundamental**: Sapa pemilik usaha secara langsung menggunakan nama di blok data. Ulas performa omzet dan profitabilitas bisnis secara objektif.
 2. **Sorotan Likuiditas, Utang Usaha & Piutang**: Bedah kondisi kas vs kewajiban utang supplier/vendor serta piutang masuk (sebutkan nama pihak, tanggal jatuh tempo, dan nominal pastinya bila ada). Jelaskan dampaknya terhadap cash runway bisnis.
 3. **Analisis Struktur Biaya & Persediaan**: Ulas pos biaya operasional riil yang tercatat serta kondisi stok produk.
 4. **Roadmap Aksi Taktis 7-30 Hari**: Berikan 3 langkah prioritas konkret, terukur, dan langsung bisa dieksekusi minggu ini.

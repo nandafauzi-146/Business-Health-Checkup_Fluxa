@@ -90,7 +90,18 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Baca teks terlebih dahulu untuk memastikan batas 32KB berlaku juga pada Transfer-Encoding: chunked
+    // Pre-check Content-Length lalu baca teks untuk memastikan batas 32KB berlaku juga pada chunked encoding
+    const contentLengthHeader = req.headers.get('content-length')
+    if (contentLengthHeader) {
+      const declaredLen = Number.parseInt(contentLengthHeader, 10)
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_BODY_BYTES) {
+        return NextResponse.json(
+          { error: 'Ukuran payload permintaan melebihi batas (maks 32KB)' },
+          { status: 413 }
+        )
+      }
+    }
+
     const rawText = await req.text()
     if (Buffer.byteLength(rawText, 'utf8') > MAX_BODY_BYTES) {
       return NextResponse.json(
@@ -117,9 +128,13 @@ export async function POST(req: NextRequest) {
     }
 
     const { messages } = parseResult.data
-    if (messages[messages.length - 1].role !== 'user') {
+    if (
+      messages[0].role !== 'user' ||
+      messages[messages.length - 1].role !== 'user' ||
+      messages.some((m, idx) => idx > 0 && m.role === messages[idx - 1].role)
+    ) {
       return NextResponse.json(
-        { error: 'Pesan terakhir harus berasal dari pengguna.' },
+        { error: 'Urutan percakapan tidak valid. Pesan harus dimulai dan diakhiri oleh pengguna secara bergantian.' },
         { status: 400 }
       )
     }
@@ -129,8 +144,10 @@ export async function POST(req: NextRequest) {
       reply: result.reply,
       source: result.source,
     })
-  } catch {
-    console.error('Support Chat API error: [REDACTED]')
+  } catch (err: unknown) {
+    const errName = err instanceof Error ? err.name : 'UnknownError'
+    const errCode = (err as { code?: unknown })?.code
+    console.error('Support Chat API error:', { name: errName, code: typeof errCode === 'string' ? errCode : null })
     return NextResponse.json(
       {
         reply:

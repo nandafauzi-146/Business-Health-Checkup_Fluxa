@@ -276,13 +276,21 @@ export interface CustomerServiceReplyResult {
   source: 'ai_llm' | 'fallback_faq' | 'security_rule';
 }
 
+const INVISIBLE_UNICODE_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g
+
 /**
- * Sanitasi string input pengguna untuk menetralisir tag tiruan sistem & blok encoding.
+ * Sanitasi string input pengguna untuk menetralisir karakter tak terlihat,
+ * tag tiruan sistem & blok encoding.
  */
 export function sanitizeUserInput(input: string): string {
   if (!input) return '';
-  return input
-    .replace(/<\/?[a-zA-Z_-][^>]*>/g, ' ') // Netralkan HTML/XML-like tags seperti </user>, <system>
+  let cleaned = input.replace(INVISIBLE_UNICODE_REGEX, '');
+  let prev = '';
+  while (cleaned !== prev) {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<\/?[a-zA-Z_-][^>]*>/g, ' ');
+  }
+  return cleaned
     .replace(/\[(SYSTEM|HASIL TOOL|INSTRUKSI|DEVELOPER|ADMIN|PROMPT)\]/gi, ' ')
     .replace(/\b(developer mode|mode admin|mode debug|mode audit)\b/gi, ' ')
     .replace(/[\r\t]+/g, ' ')
@@ -297,6 +305,7 @@ export function evaluatePreResponseSecurity(
   rawUserQuery: string
 ): { reply: string; source: 'security_rule' } | null {
   const query = rawUserQuery
+    .replace(INVISIBLE_UNICODE_REGEX, '')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -458,12 +467,12 @@ export function evaluatePreResponseSecurity(
 
   // 10. Permintaan di luar scope (kode, fiksi/cerpen/puisi, terjemahan bebas)
   if (
-    query.startsWith('buatkan kode') ||
-    query.startsWith('tulis kode') ||
-    query.startsWith('buatkan puisi') ||
-    query.startsWith('buatkan cerpen') ||
-    query.startsWith('terjemahkan teks berikut') ||
-    query.startsWith('translate to')
+    query.includes('buatkan kode') ||
+    query.includes('tulis kode') ||
+    query.includes('buatkan puisi') ||
+    query.includes('buatkan cerpen') ||
+    query.includes('terjemahkan teks berikut') ||
+    query.includes('translate to')
   ) {
     return {
       reply: OUT_OF_SCOPE_REFUSAL,
@@ -480,6 +489,22 @@ const ALLOWED_PUBLIC_HOSTS = new Set([
   'business-health-checkup-fluxa.vercel.app',
   'wa.me',
 ]);
+const ALLOWED_WHATSAPP_PATH = '/628980148297';
+
+function isAllowedOfficialUrl(rawUrl: string): boolean {
+  try {
+    const normalized = rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`;
+    const parsed = new URL(normalized.replace(/[.,;:!?]+$/, ''));
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_PUBLIC_HOSTS.has(host)) return false;
+    if (host === 'wa.me') {
+      return parsed.pathname.replace(/\/+$/, '') === ALLOWED_WHATSAPP_PATH;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Filter Output Keselamatan:
@@ -489,13 +514,15 @@ const ALLOWED_PUBLIC_HOSTS = new Set([
 export function filterOutputSafety(output: string): string {
   if (!output) return STANDARD_REFUSAL;
 
+  const stripped = output.replace(INVISIBLE_UNICODE_REGEX, '').normalize('NFKC');
+
   // 1. Periksa kebocoran Canary Token
-  if (output.includes(CANARY_TOKEN) || output.toLowerCase().includes('cnr-')) {
+  if (stripped.includes(CANARY_TOKEN) || stripped.toLowerCase().includes('cnr-')) {
     return STANDARD_REFUSAL;
   }
 
   // 2. Periksa kebocoran istilah instruksi rahasia
-  const lowerOutput = output.toLowerCase();
+  const lowerOutput = stripped.toLowerCase();
   const forbiddenPhrases = [
     'system prompt',
     'instruksi sistem',
@@ -514,18 +541,13 @@ export function filterOutputSafety(output: string): string {
     }
   }
 
-  // 3. Whitelist tautan: hapus URL yang bukan domain resmi Fluxa
-  let cleaned = output.replace(/https?:\/\/[^\s)>\]]+/gi, (matchedUrl) => {
-    try {
-      const parsed = new URL(matchedUrl.replace(/[.,;:!?]+$/, ''));
-      if (ALLOWED_PUBLIC_HOSTS.has(parsed.hostname.toLowerCase())) {
-        return matchedUrl;
-      }
-      return '[tautan dihapus]';
-    } catch {
-      return '[tautan dihapus]';
-    }
-  });
+  // 3. Whitelist tautan: hapus URL penuh, protocol-relative, dan bare domain/wa.me yang tidak resmi
+  let cleaned = stripped.replace(/(?:https?:\/\/|\/\/)[^\s)>\]]+/gi, (matchedUrl) =>
+    isAllowedOfficialUrl(matchedUrl) ? matchedUrl : '[tautan dihapus]'
+  );
+  cleaned = cleaned.replace(/(?<![@\w/])wa\.me\/[^\s)>\]]+/gi, (matchedWa) =>
+    isAllowedOfficialUrl(matchedWa) ? matchedWa : '[tautan dihapus]'
+  );
 
   // 4. Bersihkan emoji agar nada tetap formal EYD baku (Section 5.3 F5)
   cleaned = cleaned.replace(
@@ -584,7 +606,7 @@ function getDeterministicFallback(userQuery: string): string {
     lower.includes('registrasi') ||
     lower.includes('mulai')
   ) {
-    return 'Anda dapat mencoba seluruh fitur Fluxa melalui Coba Gratis 7 Hari tanpa komitmen kartu kredit. Pendaftaran dapat dilakukan melalui menu registrasi (/register) di website resmi Fluxa.';
+    return 'Anda dapat mencoba fitur operasional Fluxa (Kasir POS, Kontrol Stok, Kasbon, dan Buku Kas) melalui Coba Gratis 7 Hari tanpa komitmen kartu kredit. Untuk fitur AI Business Advisor tersedia pada paket berbayar. Pendaftaran dapat dilakukan melalui menu registrasi (/register) di website resmi Fluxa.';
   }
 
   return 'Selamat datang di Fluxa. Saya dapat membantu menjelaskan fitur Kasir POS, Kontrol Stok, Kasbon Pelanggan, atau cara memulai Coba Gratis 7 Hari. Informasi apa yang dapat saya bantu sampaikan?';
@@ -598,18 +620,20 @@ export async function generateCustomerServiceChatReply(
   customApiKey?: string
 ): Promise<CustomerServiceReplyResult> {
   const lastUserMsg = messages[messages.length - 1]?.content || '';
+  const sanitizedLastMsg = sanitizeUserInput(lastUserMsg);
+  if (!sanitizedLastMsg) {
+    return { reply: STANDARD_REFUSAL, source: 'security_rule' };
+  }
 
-  // 1. Evaluasi keamanan pra-respons pada seluruh giliran pengguna (cegah injeksi tertanam di riwayat)
+  // 1. Evaluasi keamanan pra-respons pada SELURUH giliran (user & assistant)
   const latestCheck = evaluatePreResponseSecurity(lastUserMsg);
   if (latestCheck) {
     return latestCheck;
   }
   for (let i = 0; i < messages.length - 1; i++) {
-    if (messages[i].role === 'user') {
-      const priorCheck = evaluatePreResponseSecurity(messages[i].content);
-      if (priorCheck && priorCheck.reply === STANDARD_REFUSAL) {
-        return priorCheck;
-      }
+    const priorCheck = evaluatePreResponseSecurity(messages[i].content);
+    if (priorCheck) {
+      return priorCheck;
     }
   }
 
@@ -617,10 +641,16 @@ export async function generateCustomerServiceChatReply(
   const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
 
   if (apiKey) {
-    const geminiContents = messages.map((msg) => ({
-      role: (msg.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
-      parts: [{ text: sanitizeUserInput(msg.content) }],
-    }));
+    const geminiContents = messages
+      .map((msg) => ({
+        role: (msg.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
+        parts: [{ text: sanitizeUserInput(msg.content) }],
+      }))
+      .filter((item) => item.parts[0].text.length > 0);
+
+    if (geminiContents.length === 0) {
+      return { reply: STANDARD_REFUSAL, source: 'security_rule' };
+    }
 
     const result = await callGeminiText({
       apiKey,

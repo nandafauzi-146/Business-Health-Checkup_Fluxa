@@ -51,6 +51,9 @@ export function verifyMidtransSignature(
   if (!orderId || !statusCode || !grossAmount || !serverKey || !signatureKey) {
     return false
   }
+  if (!/^[0-9a-f]{128}$/i.test(signatureKey)) {
+    return false
+  }
 
   const expected = createHash('sha512')
     .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
@@ -64,6 +67,51 @@ export function verifyMidtransSignature(
   }
 
   return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+export function isPartialDisputeStatus(status: unknown): boolean {
+  if (typeof status !== 'string') return false
+  const normalized = status.toLowerCase()
+  return normalized === 'partial_refund' || normalized === 'partial_chargeback'
+}
+
+export function parseMidtransTimestamp(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}+07:00`
+    : trimmed
+  const parsed = Date.parse(normalized)
+  if (!Number.isFinite(parsed)) return null
+  return new Date(parsed).toISOString()
+}
+
+export function verifyMidtransTransactionMatch(
+  result: Record<string, unknown>,
+  payment: { order_id: string; amount: number }
+): boolean {
+  if (!payment.order_id || !Number.isSafeInteger(payment.amount) || payment.amount <= 0) {
+    return false
+  }
+  if (result.order_id !== payment.order_id) {
+    return false
+  }
+  if (result.currency && String(result.currency).toUpperCase() !== 'IDR') {
+    return false
+  }
+
+  const rawGross = result.gross_amount
+  if (typeof rawGross === 'string') {
+    const trimmed = rawGross.trim()
+    if (!/^\d+(\.0+)?$/.test(trimmed)) return false
+    const numeric = Number(trimmed)
+    return Number.isSafeInteger(numeric) && numeric === payment.amount
+  }
+  if (typeof rawGross === 'number') {
+    return Number.isInteger(rawGross) && rawGross === payment.amount
+  }
+  return false
 }
 
 export function mapMidtransStatus(
@@ -90,6 +138,7 @@ export function mapMidtransStatus(
     case 'failure':
       return 'failed'
     case 'refund':
+    case 'chargeback':
       return 'refunded'
     default:
       return null
@@ -155,6 +204,14 @@ export async function fetchMidtransQrImageBytes(
   const rawContentType = (qrRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(rawContentType)) {
     return null
+  }
+
+  const contentLengthHeader = qrRes.headers.get('content-length')
+  if (contentLengthHeader) {
+    const declaredLength = Number.parseInt(contentLengthHeader, 10)
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_QR_IMAGE_BYTES) {
+      return null
+    }
   }
 
   const buffer = await qrRes.arrayBuffer()
@@ -239,17 +296,29 @@ export async function createCoreApiCharge(
     unit: 'minute',
   }
 
-  const response = await fetch(`${activeConfig.apiUrl}/charge`, {
-    method: 'POST',
-    headers: {
-      Authorization: midtransAuthorization(activeConfig.serverKey),
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(payload),
-    cache: 'no-store',
-    signal: AbortSignal.timeout(12_000),
-  })
+  let response: Response
+  try {
+    response = await fetch(`${activeConfig.apiUrl}/charge`, {
+      method: 'POST',
+      headers: {
+        Authorization: midtransAuthorization(activeConfig.serverKey),
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Idempotency-Key': orderId,
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
+    })
+  } catch (err) {
+    console.error('Midtrans Core API charge request failed:', err)
+    return {
+      ok: false,
+      paymentMethod,
+      orderId,
+      errorMessage: 'Midtrans tidak dapat dijangkau.',
+    }
+  }
 
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
 
@@ -402,22 +471,27 @@ export async function cancelMidtransTransaction(
   config?: ReturnType<typeof getMidtransConfig>
 ) {
   const activeConfig = config ?? getMidtransConfig()
-  const response = await fetch(
-    `${activeConfig.apiUrl}/${encodeURIComponent(orderId)}/cancel`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: midtransAuthorization(activeConfig.serverKey),
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    }
-  )
-  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
-  const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
-  const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
-  return { ok: response.ok && !isErrorCode, status: response.status, statusCode }
+  try {
+    const response = await fetch(
+      `${activeConfig.apiUrl}/${encodeURIComponent(orderId)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: midtransAuthorization(activeConfig.serverKey),
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      }
+    )
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    const statusCode = typeof data.status_code === 'string' ? data.status_code : ''
+    const isErrorCode = statusCode.startsWith('4') || statusCode.startsWith('5')
+    return { ok: response.ok && !isErrorCode, status: response.status, statusCode }
+  } catch (err) {
+    console.error('Midtrans cancel request failed:', err)
+    return { ok: false, status: 502, statusCode: '' }
+  }
 }
 
 // --- Midtrans Payment Link API (v1) ---
@@ -483,6 +557,7 @@ export async function createMidtransPaymentLink(
       },
       body: JSON.stringify(payload),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     })
 
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
@@ -534,6 +609,7 @@ export async function getMidtransPaymentLink(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     })
 
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
@@ -561,6 +637,7 @@ export async function deleteMidtransPaymentLink(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     })
 
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>

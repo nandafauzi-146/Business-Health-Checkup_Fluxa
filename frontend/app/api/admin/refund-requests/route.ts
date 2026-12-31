@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getSupabaseAdminClient } from '@backend/index'
 
 function isUuid(value: unknown): value is string {
   return typeof value === 'string' &&
@@ -23,6 +24,10 @@ export async function GET(request: Request) {
     const { data: profile } = await getApprovedProfile(supabase, user.id)
     if (profile?.approval_status !== 'approved' || !['kasir', 'admin', 'owner'].includes(profile.role)) {
       return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 })
+    }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_staff')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
     }
 
     const { searchParams } = new URL(request.url)
@@ -66,7 +71,7 @@ export async function GET(request: Request) {
       reviewer: request.reviewed_by ? profilesById.get(request.reviewed_by) || null : null,
     }))
 
-    return NextResponse.json({ requests }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ requests }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('Unable to load refund requests:', error)
     return NextResponse.json({ error: 'Pengajuan refund belum dapat dimuat.' }, { status: 500 })
@@ -82,6 +87,10 @@ export async function POST(request: Request) {
     const { data: profile } = await getApprovedProfile(supabase, user.id)
     if (profile?.role !== 'kasir' || profile.approval_status !== 'approved') {
       return NextResponse.json({ error: 'Hanya Kasir yang disetujui dapat mengajukan refund.' }, { status: 403 })
+    }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_staff')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
     }
 
     let body: unknown
@@ -252,6 +261,10 @@ export async function PATCH(request: Request) {
     if (profile?.approval_status !== 'approved' || !['admin', 'owner'].includes(profile.role)) {
       return NextResponse.json({ error: 'Hanya Admin atau Owner yang disetujui dapat memproses refund.' }, { status: 403 })
     }
+    const { data: hasAccess, error: accessErr } = await supabase.rpc('is_admin_or_owner')
+    if (accessErr || !hasAccess) {
+      return NextResponse.json({ error: 'Masa aktif atau langganan usaha telah berakhir.' }, { status: 403 })
+    }
 
     let body: unknown
     try {
@@ -305,11 +318,36 @@ export async function PATCH(request: Request) {
       })
     }
 
+    const cleanRejectNote = typeof reject_note === 'string' ? reject_note.trim() || null : null
+    const { error: rejectRpcErr } = await supabase.rpc('reject_sale_refund_request', {
+      p_request_id: request_id,
+      p_reject_note: cleanRejectNote,
+    })
+
+    if (!rejectRpcErr) {
+      return NextResponse.json({
+        success: true,
+        message: 'Pengajuan refund ditolak.',
+      })
+    }
+
+    if (rejectRpcErr.code !== 'PGRST202' && rejectRpcErr.code !== '42883') {
+      const msg = rejectRpcErr.message.toLowerCase()
+      if (msg.includes('sudah diproses') || msg.includes('tidak ditemukan')) {
+        return NextResponse.json({ error: 'Pengajuan tidak ditemukan atau telah diproses oleh pengguna lain.' }, { status: 409 })
+      }
+      if (msg.includes('akses tidak diizinkan') || msg.includes('akses ditolak')) {
+        return NextResponse.json({ error: 'Akun Anda belum memiliki akses untuk menolak refund.' }, { status: 403 })
+      }
+      throw rejectRpcErr
+    }
+
+    // Fallback bila migrasi 0041 belum dijalankan: update + audit via service-role setelah verifikasi is_admin_or_owner
     const updates = {
       status: 'rejected',
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
-      reject_note: typeof reject_note === 'string' ? reject_note.trim() || null : null,
+      reject_note: cleanRejectNote,
     }
     const { data: updated, error: updateError } = await supabase
       .from('refund_requests')
@@ -321,18 +359,18 @@ export async function PATCH(request: Request) {
     if (updateError) throw updateError
     if (!updated) return NextResponse.json({ error: 'Pengajuan telah diproses oleh pengguna lain.' }, { status: 409 })
 
-    try {
-      await supabase.from('audit_logs').insert({
-        user_id: user.id,
-        business_id: updated.business_id,
-        action: 'REJECT_REFUND_REQUEST',
-        table_name: 'refund_requests',
-        record_id: updated.id,
-        old_data: { status: 'pending' },
-        new_data: { status: 'rejected', sale_id: updated.sale_id, reject_note: updates.reject_note },
-      })
-    } catch {
-      // Non-fatal audit insert
+    const admin = getSupabaseAdminClient()
+    const { error: auditErr } = await admin.from('audit_logs').insert({
+      user_id: user.id,
+      business_id: updated.business_id,
+      action: 'REJECT_REFUND_REQUEST',
+      table_name: 'refund_requests',
+      record_id: updated.id,
+      old_data: { status: 'pending' },
+      new_data: { status: 'rejected', sale_id: updated.sale_id, reject_note: cleanRejectNote },
+    })
+    if (auditErr) {
+      console.error('Unable to write REJECT_REFUND_REQUEST audit log:', auditErr)
     }
 
     return NextResponse.json({

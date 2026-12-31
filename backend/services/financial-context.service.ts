@@ -11,6 +11,34 @@ export interface FetchFinancialContextOptions {
   ownerName?: string;
 }
 
+function splitChunks<T>(items: T[], size = 100): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+async function fetchPagedRows<T>(
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = 1000,
+  maxRows = 50_000
+): Promise<{ data: T[]; error: any }> {
+  const rows: T[] = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const { data, error } = await buildQuery(from, from + pageSize - 1);
+    if (error) return { data: [], error };
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return { data: rows, error: null };
+}
+
+function isMissingStatusColumnError(error: any): boolean {
+  return Boolean(error && /expenses\.status|column .*status.* does not exist/i.test(error.message || ''));
+}
+
 export async function fetchBusinessFinancialContext(
   supabase: any,
   options: FetchFinancialContextOptions
@@ -38,23 +66,29 @@ export async function fetchBusinessFinancialContext(
   const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
   const nextMonthTimestamp = new Date(`${nextMonth}T00:00:00+07:00`).toISOString();
 
-  const [salesRes, expensesRes, receivablesRes, payablesRes, productsRes, openShiftsRes, lastClosedShiftRes] = await Promise.all([
-    supabase
-      .from('sales')
-      .select('final_amount, sale_items(quantity, buy_price)')
-      .eq('business_id', businessId)
-      .eq('status', 'completed')
-      .gte('created_at', startTimestamp)
-      .lt('created_at', nextMonthTimestamp),
-    supabase
-      .from('expenses')
-      .select('amount, description, expense_date, status, expense_categories(name)')
-      .eq('business_id', businessId)
-      .neq('status', 'rejected')
-      .gte('expense_date', startDate)
-      .lt('expense_date', nextMonth)
-      .order('expense_date', { ascending: false })
-      .limit(200),
+  let [salesRes, expensesRes, receivablesRes, payablesRes, productsRes, openShiftsRes, lastClosedShiftRes] = await Promise.all([
+    fetchPagedRows<any>((from, to) =>
+      supabase
+        .from('sales')
+        .select('final_amount, sale_items(quantity, buy_price)')
+        .eq('business_id', businessId)
+        .eq('status', 'completed')
+        .gte('created_at', startTimestamp)
+        .lt('created_at', nextMonthTimestamp)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPagedRows<any>((from, to) =>
+      supabase
+        .from('expenses')
+        .select('amount, description, expense_date, status, expense_categories(name)')
+        .eq('business_id', businessId)
+        .neq('status', 'rejected')
+        .gte('expense_date', startDate)
+        .lte('expense_date', today)
+        .order('expense_date', { ascending: false })
+        .range(from, to)
+    ),
     supabase
       .from('receivables')
       .select('total_amount, paid_amount, due_date, created_at, note')
@@ -82,9 +116,23 @@ export async function fetchBusinessFinancialContext(
       .select('final_cash')
       .eq('business_id', businessId)
       .eq('status', 'closed')
-      .order('closed_at', { ascending: false })
+      .order('closed_at', { ascending: false, nullsFirst: false })
       .limit(1),
   ]);
+
+  // Fallback jika kolom expenses.status (migrasi 0030) belum ada di database
+  if (isMissingStatusColumnError(expensesRes.error)) {
+    expensesRes = await fetchPagedRows<any>((from, to) =>
+      supabase
+        .from('expenses')
+        .select('amount, description, expense_date, expense_categories(name)')
+        .eq('business_id', businessId)
+        .gte('expense_date', startDate)
+        .lte('expense_date', today)
+        .order('expense_date', { ascending: false })
+        .range(from, to)
+    );
+  }
 
   const queryError = [
     salesRes.error,
@@ -102,32 +150,66 @@ export async function fetchBusinessFinancialContext(
   const expenses = expensesRes.data || [];
   const legacyReceivables = receivablesRes.data || [];
   const businessDebts = payablesRes.data || [];
-  const products = productsRes.data || [];
+  const products = (productsRes.data || []).map((p: any) => ({
+    ...p,
+    min_stock: p.min_stock ?? 5,
+  }));
   const openShifts = openShiftsRes.data || [];
 
   // Hitung kas di tangan secara konsisten dengan modul rekonsiliasi shift
   let cashOnHand = 0;
   if (openShifts.length > 0) {
     const openShiftIds = openShifts.map((s: any) => s.id);
-    const [cashSalesRes, shiftExpRes] = await Promise.all([
-      supabase
-        .from('sales')
-        .select('final_amount')
-        .eq('business_id', businessId)
-        .in('shift_id', openShiftIds)
-        .eq('payment_method', 'cash')
-        .eq('status', 'completed'),
-      supabase
-        .from('expenses')
-        .select('amount')
-        .eq('business_id', businessId)
-        .in('shift_id', openShiftIds)
-        .eq('cash_impact', true)
-        .neq('status', 'rejected'),
-    ]);
+    let cashSales = 0;
+    let shiftCashExpenses = 0;
+
+    for (const shiftBatch of splitChunks(openShiftIds, 100)) {
+      let [cashSalesRes, shiftExpRes] = await Promise.all([
+        fetchPagedRows<any>((from, to) =>
+          supabase
+            .from('sales')
+            .select('final_amount')
+            .eq('business_id', businessId)
+            .in('shift_id', shiftBatch)
+            .eq('payment_method', 'cash')
+            .eq('status', 'completed')
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+        fetchPagedRows<any>((from, to) =>
+          supabase
+            .from('expenses')
+            .select('amount')
+            .eq('business_id', businessId)
+            .in('shift_id', shiftBatch)
+            .eq('cash_impact', true)
+            .neq('status', 'rejected')
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+      ]);
+
+      if (isMissingStatusColumnError(shiftExpRes.error)) {
+        shiftExpRes = await fetchPagedRows<any>((from, to) =>
+          supabase
+            .from('expenses')
+            .select('amount')
+            .eq('business_id', businessId)
+            .in('shift_id', shiftBatch)
+            .eq('cash_impact', true)
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        );
+      }
+
+      if (cashSalesRes.error) throw cashSalesRes.error;
+      if (shiftExpRes.error) throw shiftExpRes.error;
+
+      cashSales += cashSalesRes.data.reduce((sum: number, s: any) => sum + (s.final_amount || 0), 0);
+      shiftCashExpenses += shiftExpRes.data.reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
+    }
+
     const initialCash = openShifts.reduce((sum: number, s: any) => sum + (s.initial_cash || 0), 0);
-    const cashSales = (cashSalesRes.data || []).reduce((sum: number, s: any) => sum + (s.final_amount || 0), 0);
-    const shiftCashExpenses = (shiftExpRes.data || []).reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
     cashOnHand = Math.max(0, initialCash + cashSales - shiftCashExpenses);
   } else {
     const latestClosed = lastClosedShiftRes.data?.[0];
