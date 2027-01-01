@@ -4,24 +4,13 @@ import { useCallback, useRef, useState, type FormEvent } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import {
-  ArrowRight,
-  ArrowLeft,
-  BarChart3,
-  Eye,
-  EyeOff,
-  Hand,
-  LoaderCircle,
-  LockKeyhole,
-  Mail,
-  ShoppingCart,
-  Sparkles,
-} from 'lucide-react'
-import { AnimatedBackground, AuthIntro, useAuthIntro } from './AuthVisuals'
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react'
+import AuthShell from './AuthShell'
 import TurnstileWidget from './TurnstileWidget'
 import { createClient } from '@/lib/supabase/client'
 import { getAbsoluteUrl } from '@/lib/site-url'
 import { getUserFacingError } from '@/lib/user-facing-error'
+import styles from './auth.module.css'
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -46,25 +35,6 @@ function GoogleIcon({ className }: { className?: string }) {
   )
 }
 
-function FeatureHighlights() {
-  const features = [
-    { icon: ShoppingCart, text: 'POS Kasir cepat' },
-    { icon: BarChart3, text: 'Business Health AI' },
-    { icon: Sparkles, text: 'Rekomendasi aktif' },
-  ]
-
-  return (
-    <div className="login-features login-stagger" aria-label="Fitur Fluxa">
-      {features.map(({ icon: Icon, text }) => (
-        <div className="login-feature" key={text}>
-          <Icon size={15} aria-hidden="true" />
-          <span>{text}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export default function LoginForm({
   registrationStatus,
   initialRedirect = null,
@@ -72,7 +42,6 @@ export default function LoginForm({
   registrationStatus?: 'pending' | 'rejected' | 'oauth_error' | null
   initialRedirect?: string | null
 }) {
-  const { phase, introSymbolRef, introNameRef, brandLogoRef, brandNameRef } = useAuthIntro()
   const emailInputRef = useRef<HTMLInputElement>(null)
   const passwordInputRef = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState('')
@@ -227,34 +196,35 @@ export default function LoginForm({
   }
 
   return (
-    <main className="login-bg">
-      <AnimatedBackground />
-      {phase !== 'login' && (
-        <AuthIntro phase={phase} symbolRef={introSymbolRef} nameRef={introNameRef} />
-      )}
-      <section
-        className={`login-card is-${phase}`}
-        aria-labelledby="login-title"
-        aria-hidden={phase !== 'login'}
-        inert={phase !== 'login'}
-      >
-        <header className="login-brand login-stagger">
-          <div className="login-brand-logo" ref={brandLogoRef}>
-            <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
-          </div>
-          <div>
-            <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>
-            <p className="login-brand-tagline">Kasir + Business Health AI</p>
-          </div>
-        </header>
-
-        <div className="login-welcome login-stagger">
-          <h1 id="login-title">Selamat datang <span aria-hidden="true"><Hand size={22} /></span></h1>
-          <p>Masuk ke akun Anda untuk melanjutkan</p>
+    <AuthShell variant="split-card" initialSlide={0}>
+      <section aria-labelledby="login-title">
+        <div className={styles.formHeader}>
+          <Link
+            className={styles.formBrand}
+            href="/"
+            aria-label="Fluxa, kembali ke beranda"
+            title="Kembali ke beranda"
+          >
+            <Image src="/Fluxa-Logo.webp" alt="Logo Fluxa" width={28} height={28} priority />
+            <span>
+              fluxa<span className={styles.brandDot}>.</span>
+            </span>
+          </Link>
+          <h1 id="login-title" className={styles.formTitle}>
+            Masuk ke akun Anda
+          </h1>
+          <p className={styles.formSubtitle}>
+            Kelola kasir, stok, dan laporan keuangan usaha Anda.
+          </p>
         </div>
 
         {registrationStatus && (
-          <p className={`login-feedback ${registrationStatus === 'pending' ? 'login-feedback-success' : 'login-feedback-error'}`} role="status">
+          <p
+            className={`${styles.feedback} ${styles.bannerSpacing} ${
+              registrationStatus === 'pending' ? styles.feedbackSuccess : styles.feedbackError
+            }`}
+            role="status"
+          >
             {registrationStatus === 'pending'
               ? 'Pendaftaran menunggu persetujuan Super Admin. Trial 7 hari dimulai setelah akun disetujui.'
               : registrationStatus === 'oauth_error'
@@ -263,38 +233,40 @@ export default function LoginForm({
           </p>
         )}
 
-        <form className="login-form" onSubmit={handleLogin} noValidate>
-          <div className="login-field login-stagger">
-            <label htmlFor="email-input">Alamat email</label>
-            <div className="login-input-wrap">
-              <Mail size={17} aria-hidden="true" />
-              <input
-                ref={emailInputRef}
-                autoCapitalize="none"
-                autoComplete="email"
-                id="email-input"
-                name="email"
-                onChange={(event) => {
-                  setEmail(event.target.value)
-                  clearFeedback()
-                }}
-                placeholder="nama@email.com"
-                spellCheck={false}
-                type="email"
-                value={email}
-                aria-describedby={error ? 'login-error' : undefined}
-                aria-invalid={errorField === 'email' || errorField === 'credentials'}
-                disabled={loading}
-              />
-            </div>
+        <form className={styles.form} onSubmit={handleLogin} noValidate>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="email-input">
+              Alamat email
+            </label>
+            <input
+              ref={emailInputRef}
+              className={styles.textInput}
+              autoCapitalize="none"
+              autoComplete="email"
+              id="email-input"
+              name="email"
+              onChange={(event) => {
+                setEmail(event.target.value)
+                clearFeedback()
+              }}
+              placeholder="nama@email.com"
+              spellCheck={false}
+              type="email"
+              value={email}
+              aria-describedby={error ? 'login-error' : undefined}
+              aria-invalid={errorField === 'email' || errorField === 'credentials'}
+              disabled={loading}
+            />
           </div>
 
-          <div className="login-field login-stagger">
-            <label htmlFor="password-input">Kata sandi</label>
-            <div className="login-input-wrap">
-              <LockKeyhole size={17} aria-hidden="true" />
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="password-input">
+              Kata sandi
+            </label>
+            <div className={styles.passwordWrap}>
               <input
                 ref={passwordInputRef}
+                className={`${styles.textInput} ${styles.passwordInput}`}
                 autoComplete="current-password"
                 id="password-input"
                 name="password"
@@ -302,7 +274,7 @@ export default function LoginForm({
                   setPassword(event.target.value)
                   clearFeedback()
                 }}
-                placeholder="Kata sandi Anda"
+                placeholder="Masukkan kata sandi"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 aria-describedby={error ? 'login-error' : undefined}
@@ -312,7 +284,7 @@ export default function LoginForm({
               <button
                 aria-controls="password-input"
                 aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                className="login-password-toggle"
+                className={styles.passwordToggle}
                 onClick={(event) => {
                   event.preventDefault()
                   setShowPassword((visible) => !visible)
@@ -320,7 +292,7 @@ export default function LoginForm({
                 type="button"
                 disabled={loading}
               >
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
           </div>
@@ -335,64 +307,67 @@ export default function LoginForm({
           />
 
           {error && (
-            <p className="login-feedback login-feedback-error" id="login-error" role="alert" aria-live="assertive">
+            <p
+              className={`${styles.feedback} ${styles.feedbackError}`}
+              id="login-error"
+              role="alert"
+              aria-live="assertive"
+            >
               {error}
             </p>
           )}
           {success && (
-            <p className="login-feedback login-feedback-success" role="status" aria-live="polite">
+            <p
+              className={`${styles.feedback} ${styles.feedbackSuccess}`}
+              role="status"
+              aria-live="polite"
+            >
               {success}
             </p>
           )}
 
-          <button className="login-submit login-stagger" disabled={loading || googleLoading} type="submit">
+          <button className={styles.primaryBtn} disabled={loading || googleLoading} type="submit">
             {loading ? (
               <>
-                <LoaderCircle className="login-spinner" size={18} aria-hidden="true" />
+                <LoaderCircle className={styles.spinner} size={16} aria-hidden="true" />
                 Memproses...
               </>
             ) : (
-              <>
-                <ArrowRight size={18} aria-hidden="true" />
-                Masuk
-              </>
+              'Masuk'
             )}
           </button>
 
-          <div className="register-divider login-stagger" role="separator" aria-label="atau masuk dengan akun Google">
-            <span className="register-divider-line" />
-            <span className="register-divider-text">atau</span>
-            <span className="register-divider-line" />
+          <div className={styles.divider} role="separator" aria-label="atau masuk dengan akun Google">
+            <span className={styles.dividerLine} />
+            <span>atau</span>
+            <span className={styles.dividerLine} />
           </div>
 
           <button
             type="button"
-            className="register-google-btn login-stagger"
+            className={styles.googleBtn}
             onClick={handleGoogleLogin}
             disabled={loading || googleLoading}
             aria-label="Masuk dengan akun Google"
           >
             {googleLoading ? (
               <>
-                <LoaderCircle size={17} className="login-spinner" aria-hidden="true" />
+                <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" />
                 <span>Menghubungkan ke Google...</span>
               </>
             ) : (
               <>
                 <GoogleIcon />
-                <span>Masuk dengan Akun Google</span>
+                <span>Lanjutkan dengan Google</span>
               </>
             )}
           </button>
         </form>
 
-        <p className="login-register-prompt">Belum punya akun? <Link href="/register">Daftar & ajukan trial 7 hari</Link></p>
-        <Link className="auth-back-link" href="/">
-          <ArrowLeft size={15} aria-hidden="true" />
-          Beranda
-        </Link>
-        <FeatureHighlights />
+        <p className={styles.footerPrompt}>
+          Belum punya akun? <Link href="/register">Daftar sekarang</Link>
+        </p>
       </section>
-    </main>
+    </AuthShell>
   )
 }

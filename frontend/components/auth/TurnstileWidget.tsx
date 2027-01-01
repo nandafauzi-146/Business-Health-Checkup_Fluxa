@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { useTheme } from '@/components/layout/ThemeProvider'
+import styles from './auth.module.css'
 
 interface TurnstileRenderOptions {
   sitekey: string
@@ -84,8 +86,11 @@ export default function TurnstileWidget({
   resetSignal = 0,
   disabled = false,
 }: TurnstileWidgetProps) {
+  const { isDark } = useTheme()
+  const turnstileTheme: 'light' | 'dark' = isDark ? 'dark' : 'light'
   const containerRef = useRef<HTMLDivElement>(null)
   const widgetIdRef = useRef<string | null>(null)
+  const renderedThemeRef = useRef<'light' | 'dark' | null>(null)
   const onVerifyRef = useRef(onVerify)
   const onExpireRef = useRef(onExpire)
   const onErrorRef = useRef(onError)
@@ -106,6 +111,10 @@ export default function TurnstileWidget({
     if (!siteKey) return
     let active = true
 
+    if (renderedThemeRef.current !== null && renderedThemeRef.current !== turnstileTheme) {
+      onExpireRef.current?.()
+    }
+
     void loadTurnstileScript()
       .then(() => {
         if (!active || !containerRef.current || !window.turnstile) return
@@ -118,10 +127,11 @@ export default function TurnstileWidget({
           widgetIdRef.current = null
         }
 
+        renderedThemeRef.current = turnstileTheme
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           action,
-          theme: 'dark',
+          theme: turnstileTheme,
           size: 'flexible',
           language: 'id',
           callback: (token: string) => onVerifyRef.current(token),
@@ -144,7 +154,7 @@ export default function TurnstileWidget({
         widgetIdRef.current = null
       }
     }
-  }, [siteKey, action])
+  }, [siteKey, action, turnstileTheme])
 
   useEffect(() => {
     if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
@@ -158,7 +168,7 @@ export default function TurnstileWidget({
 
   if (!siteKey) {
     return (
-      <p className="login-feedback login-feedback-error" role="status">
+      <p className={`${styles.feedback} ${styles.feedbackError}`} role="status">
         Verifikasi keamanan belum dikonfigurasi. Hubungi administrator.
       </p>
     )
@@ -166,19 +176,13 @@ export default function TurnstileWidget({
 
   return (
     <div
-      className="login-field login-stagger"
+      className={styles.turnstileWrap}
       style={{
-        display: 'flex',
-        justifyContent: 'center',
-        width: '100%',
-        marginTop: '4px',
-        marginBottom: '6px',
-        minHeight: '65px',
         opacity: disabled ? 0.65 : 1,
         pointerEvents: disabled ? 'none' : 'auto',
       }}
     >
-      <div ref={containerRef} style={{ width: '100%' }} />
+      <div ref={containerRef} className={styles.turnstileInner} />
     </div>
   )
 }
