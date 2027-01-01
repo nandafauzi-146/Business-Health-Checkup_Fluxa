@@ -36,6 +36,10 @@ import defaultContent from '@/content/landing-default.json'
 import CustomerServiceWidget from './CustomerServiceWidget'
 import DashboardPreview from './DashboardPreview'
 import TermsModal from '@/components/legal/TermsModal'
+import landingPosImg from '@/public/landing-pos.jpg'
+import landingStockImg from '@/public/landing-stock.jpg'
+import landingOwnerImg from '@/public/landing-owner.jpg'
+import heroPosDevicesImg from '@/public/hero-pos-devices.jpg'
 import styles from './landingpage.module.css'
 
 function WhatsAppIcon({ size = 18, className }: { size?: number; className?: string }) {
@@ -96,152 +100,18 @@ const defaultPackages = [
   },
 ]
 
-const BENTO_SPAN_MAP: Record<number, string> = {
-  0: styles.bentoSpan7,
-  1: styles.bentoSpan5,
-  2: styles.bentoSpan5,
-  3: styles.bentoSpan7,
-  4: styles.bentoSpan6,
-  5: styles.bentoSpan6,
-}
-
-function BentoDecor({ index }: { index: number }) {
-  if (index === 0) {
-    return (
-      <div className={styles.bentoStockGrid} aria-hidden="true">
-        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
-          <div className={styles.bentoInsetRow}>
-            <span>Transaksi hari ini</span>
-            <strong>248</strong>
-          </div>
-          <div className={styles.bentoInsetRow}>
-            <span>Shift kasir</span>
-            <strong className={styles.statusOk}>Aktif</strong>
-          </div>
-        </div>
-        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
-          <div className={styles.bentoInsetRow}>
-            <span>Struk pelanggan</span>
-            <strong>Otomatis</strong>
-          </div>
-          <div className={styles.bentoInsetRow}>
-            <span>Pembayaran</span>
-            <strong>Tunai &amp; QRIS</strong>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (index === 1) {
-    return (
-      <div className={styles.bentoReportInset} aria-hidden="true">
-        <div className={styles.bentoReportTop}>
-          <span>Omzet periode</span>
-          <span className={styles.statusOk}>+12,4%</span>
-        </div>
-        <div className={styles.bentoReportValue}>Rp 12,8 jt</div>
-        <svg className={styles.bentoSparkline} viewBox="0 0 180 34" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="bento-spark-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M 2 28 C 28 24, 46 21, 68 22 C 92 23, 110 14, 134 12 C 154 10, 166 5, 178 4 L 178 34 L 2 34 Z"
-            fill="url(#bento-spark-fill)"
-          />
-          <path
-            d="M 2 28 C 28 24, 46 21, 68 22 C 92 23, 110 14, 134 12 C 154 10, 166 5, 178 4"
-            fill="none"
-            stroke="#3b82f6"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-      </div>
-    )
-  }
-
-  if (index === 2) {
-    return (
-      <div className={styles.bentoInsetScore} aria-hidden="true">
-        <div className={styles.bentoInsetScoreTop}>
-          <span>Skor Kesehatan Usaha</span>
-          <strong>82 <small>/ 100</small></strong>
-        </div>
-        <div className={styles.bentoScoreTrack}>
-          <span className={styles.bentoScoreFill} />
-        </div>
-      </div>
-    )
-  }
-
-  if (index === 3) {
-    return (
-      <div className={styles.bentoStockGrid} aria-hidden="true">
-        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
-          <div className={styles.bentoInsetRow}>
-            <span>Persediaan utama</span>
-            <strong className={styles.statusOk}>Aman</strong>
-          </div>
-          <div className={styles.bentoInsetRow}>
-            <span>Mutasi stok</span>
-            <strong>Tercatat</strong>
-          </div>
-        </div>
-        <div className={`${styles.bentoInsetList} ${styles.bentoInsetListFlush}`}>
-          <div className={styles.bentoInsetRow}>
-            <span>Pengingat menipis</span>
-            <strong className={styles.statusWarn}>Aktif</strong>
-          </div>
-          <div className={styles.bentoInsetRow}>
-            <span>Batas minimum</span>
-            <strong>Terpantau</strong>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (index === 4) {
-    return (
-      <div className={styles.bentoInsetList} aria-hidden="true">
-        <div className={styles.bentoInsetRow}>
-          <span>Arus kas harian</span>
-          <strong>Tercatat</strong>
-        </div>
-        <div className={styles.bentoInsetRow}>
-          <span>Kasbon &amp; piutang</span>
-          <strong className={styles.statusOk}>Terpantau</strong>
-        </div>
-      </div>
-    )
-  }
-
-  if (index === 5) {
-    return (
-      <div className={styles.bentoRoleGrid} aria-hidden="true">
-        <div className={styles.bentoRoleCell}>
-          <strong><i className={styles.roleDotOwner} />Owner</strong>
-          <span>Akses penuh</span>
-        </div>
-        <div className={styles.bentoRoleCell}>
-          <strong><i className={styles.roleDotAdmin} />Admin</strong>
-          <span>Operasional</span>
-        </div>
-        <div className={styles.bentoRoleCell}>
-          <strong><i className={styles.roleDotKasir} />Kasir</strong>
-          <span>Transaksi</span>
-        </div>
-      </div>
-    )
-  }
-
-  return null
-}
+const SPOTLIGHT_PHOTOS = {
+  0: {
+    src: landingPosImg,
+    alt: 'Kasir menyerahkan tas belanja kepada pelanggan yang membayar menggunakan ponsel',
+    objectPosition: 'center 25%',
+  },
+  3: {
+    src: landingStockImg,
+    alt: 'Staf toko memeriksa dan menata kardus persediaan barang di rak ruang stok',
+    objectPosition: 'center 30%',
+  },
+} as const
 
 const AI_CHART_POINTS = [
   { label: 'Jan', score: 40, leftPct: 2, topPct: 70, delta: 'Awal periode', tone: 'muted' as const, insight: 'Pencatatan kasir mulai terstruktur setiap hari.' },
@@ -479,10 +349,10 @@ function mapDbPlansToPackages(plans: PublicSubscriptionPlan[]): PackageItem[] {
       features: plan.features.length > 0
         ? plan.features
         : [
-            `Kapasitas hingga ${plan.max_users} pengguna kasir & staf`,
-            'Sistem Kasir (POS) & manajemen shift kasir',
-            'Laporan keuangan, stok, hutang & piutang',
-          ],
+          `Kapasitas hingga ${plan.max_users} pengguna kasir & staf`,
+          'Sistem Kasir (POS) & manajemen shift kasir',
+          'Laporan keuangan, stok, hutang & piutang',
+        ],
     }
   })
 }
@@ -502,6 +372,7 @@ export default function LandingPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showTermsModal, setShowTermsModal] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
+  const scrollSentinelRef = useRef<HTMLDivElement>(null)
   const navTimeoutRef = useRef<number | null>(null)
 
   const cms = content || (defaultContent as unknown as LandingCMSContent)
@@ -525,6 +396,10 @@ export default function LandingPage({
 
   const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(cms.contact?.whatsappMessage || '')}`
   const featuresList = Array.isArray(cms.features) ? cms.features : []
+  const spotlightFeatures = ([0, 3] as const)
+    .map((idx) => (featuresList[idx] ? { item: featuresList[idx], photo: SPOTLIGHT_PHOTOS[idx], idx } : null))
+    .filter((entry): entry is { item: (typeof featuresList)[number]; photo: (typeof SPOTLIGHT_PHOTOS)[0 | 3]; idx: 0 | 3 } => entry !== null)
+  const supportingFeatures = featuresList.filter((_, idx) => idx !== 0 && idx !== 3)
   const stepsList = Array.isArray(cms.steps) ? cms.steps : []
   const faqsList = (Array.isArray(cms.faqs) ? cms.faqs : []).map((faq) => {
     if (hasLivePlans && /belum dicantumkan/i.test(faq.answer)) {
@@ -544,10 +419,38 @@ export default function LandingPage({
   }, [])
 
   useEffect(() => {
-    const onScroll = () => setIsScrolled(window.scrollY > 16)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    const sentinel = scrollSentinelRef.current
+    const updateScrollState = () => {
+      const sentinelPassed = sentinel ? sentinel.getBoundingClientRect().bottom <= 0 : false
+      const scrollTop = Math.max(
+        window.scrollY || 0,
+        document.documentElement.scrollTop || 0,
+        document.body.scrollTop || 0
+      )
+      setIsScrolled(sentinelPassed || scrollTop > 20)
+    }
+
+    let observer: IntersectionObserver | null = null
+    if (sentinel && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0]
+          if (!entry) return
+          setIsScrolled(!entry.isIntersecting && entry.boundingClientRect.top < 0)
+        },
+        { root: null, threshold: 0 }
+      )
+      observer.observe(sentinel)
+    }
+
+    updateScrollState()
+    window.addEventListener('scroll', updateScrollState, { passive: true })
+    document.addEventListener('scroll', updateScrollState, { passive: true, capture: true })
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('scroll', updateScrollState)
+      document.removeEventListener('scroll', updateScrollState, true)
+    }
   }, [])
 
   useEffect(() => {
@@ -668,6 +571,7 @@ export default function LandingPage({
       className={`${styles.page}${isLeaving ? ` ${styles.isLeaving}` : ''}`}
       onClick={handlePageClick}
     >
+      <div ref={scrollSentinelRef} className={styles.scrollSentinel} aria-hidden="true" />
       {introActive && (
         <div className={styles.introOverlay} aria-hidden="true">
           <div className={styles.introHorizonGlow} />
@@ -682,7 +586,10 @@ export default function LandingPage({
       )}
 
       {/* 1. Navbar */}
-      <header className={`${styles.header}${isScrolled ? ` ${styles.headerScrolled}` : ''}`}>
+      <header
+        className={`${styles.header}${isScrolled ? ` ${styles.headerScrolled}` : ''}`}
+        data-scrolled={isScrolled ? 'true' : 'false'}
+      >
         <div className={styles.navWrap}>
           <Link className={styles.brand} href="/" aria-label="Fluxa, beranda">
             <Image src="/Fluxa-Logo.webp" alt="Logo Fluxa" width={32} height={32} priority />
@@ -792,7 +699,6 @@ export default function LandingPage({
       <section className={styles.hero}>
         <div className={styles.heroBackdrop} aria-hidden="true">
           <div className={styles.heroAmbientGlow} />
-          <div className={styles.heroHorizon} />
         </div>
 
         <div className={styles.heroInner}>
@@ -832,6 +738,18 @@ export default function LandingPage({
               {cms.hero?.trustNote || 'Data usaha Anda tersimpan dengan aman'}
             </div>
           </div>
+
+          <div className={styles.heroMediaCol}>
+            <Image
+              src={heroPosDevicesImg}
+              alt="Perangkat kasir modern Fluxa pada layar monitor POS, tablet, printer struk thermal, dan smartphone"
+              fill
+              priority
+              placeholder="blur"
+              sizes="(max-width: 1023px) 100vw, 56vw"
+              className={styles.heroDevicesImg}
+            />
+          </div>
         </div>
       </section>
 
@@ -853,49 +771,54 @@ export default function LandingPage({
             <p>Mulai dari pencatatan kasir hingga laporan keuangan, semua tersusun rapi agar Anda bisa fokus mengembangkan usaha.</p>
           </div>
 
-          <div className={styles.bentoGrid}>
-            {featuresList.map((item, idx) => {
-              const IconComponent = resolveIcon(item.icon)
-              const itemNumber = item.number || `0${idx + 1}`
-              const defaultFeatureDetails: Record<string, string> = {
-                '01': 'Transaksi · Kasir & Shift',
-                '02': 'Laporan · Omzet & Laba',
-                '03': 'Analisis Bisnis · Skor AI',
-                '04': 'Inventaris · Stok & Mutasi',
-                '05': 'Keuangan · Kas & Piutang',
-                '06': 'Manajemen Tim · Hak Akses',
-              }
-              const itemDetail = (item.detail && item.detail !== 'Operasional · Bisnis · Insight')
-                ? item.detail
-                : defaultFeatureDetails[itemNumber] || 'Transaksi'
-              const spanClass = BENTO_SPAN_MAP[idx] || styles.bentoSpan4
+          {spotlightFeatures.length > 0 && (
+            <div className={styles.featureShowcaseGrid}>
+              {spotlightFeatures.map(({ item, photo, idx }) => {
+                const IconComponent = resolveIcon(item.icon)
+                return (
+                  <article className={styles.featurePhotoCard} key={`spotlight-${idx}`}>
+                    <div className={styles.featurePhotoMedia}>
+                      <Image
+                        src={photo.src}
+                        alt={photo.alt}
+                        fill
+                        placeholder="blur"
+                        sizes="(max-width: 680px) 100vw, 560px"
+                        className={styles.featurePhoto}
+                        style={{ objectPosition: photo.objectPosition }}
+                      />
+                    </div>
+                    <div className={styles.featurePhotoBody}>
+                      <div className={styles.featureTitleRow}>
+                        <span className={styles.featureIconSm}>
+                          <IconComponent size={17} strokeWidth={2} />
+                        </span>
+                        <h3 className={styles.featurePhotoTitle}>{item.title}</h3>
+                      </div>
+                      <p className={styles.featureDesc}>{item.description}</p>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
 
-              return (
-                <article
-                  className={`${styles.bentoCard} ${spanClass} ${idx === 0 || idx === 3 ? styles.bentoCardWideAccent : ''}`}
-                  key={idx}
-                >
-                  <div className={styles.bentoCardHeader}>
+          {supportingFeatures.length > 0 && (
+            <div className={styles.featureCompactGrid}>
+              {supportingFeatures.map((item, idx) => {
+                const IconComponent = resolveIcon(item.icon)
+                return (
+                  <article className={styles.featureCompactCard} key={`support-${idx}`}>
                     <span className={styles.bentoIconWell}>
                       <IconComponent size={19} strokeWidth={2} />
                     </span>
-                    <span className={styles.bentoNumber}>{itemNumber}</span>
-                  </div>
-
-                  <div className={styles.bentoBody}>
-                    <h3 className={styles.bentoTitle}>{item.title}</h3>
-                    <p className={styles.bentoDescription}>{item.description}</p>
-                    <BentoDecor index={idx} />
-                  </div>
-
-                  <div className={styles.bentoFooter}>
-                    <div className={styles.bentoDivider} />
-                    <span className={styles.bentoMeta}>{itemDetail}</span>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
+                    <h3 className={styles.featureCompactTitle}>{item.title}</h3>
+                    <p className={styles.featureCompactDesc}>{item.description}</p>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -1021,8 +944,6 @@ export default function LandingPage({
       {/* 8. CTA Registrasi */}
       <section className={styles.trialSection} id="trial">
         <div className={styles.trialFrame} data-reveal="">
-          <div className={styles.trialGrid} aria-hidden="true" />
-          <div className={styles.trialHorizonArc} aria-hidden="true" />
           <div className={styles.trialContent}>
             <span className={styles.trialPill}>
               {cms.trialBanner?.pill || 'Mulai bersama Fluxa'}
@@ -1033,8 +954,8 @@ export default function LandingPage({
               <span>
                 {cms.trialBanner?.titleHighlight
                   ? (cms.trialBanner.titleHighlight.trim().startsWith('dengan ')
-                      ? cms.trialBanner.titleHighlight.trim()
-                      : `dengan ${cms.trialBanner.titleHighlight.trim()}`)
+                    ? cms.trialBanner.titleHighlight.trim()
+                    : `dengan ${cms.trialBanner.titleHighlight.trim()}`)
                   : 'dengan cara yang fleksibel.'}
               </span>
             </h2>
@@ -1049,6 +970,18 @@ export default function LandingPage({
               <ShieldCheck size={15} />
               {cms.trialBanner?.footnote || 'Langganan instan melalui Midtrans atau coba gratis selama 7 hari.'}
             </span>
+          </div>
+          <div className={styles.trialMedia}>
+            <Image
+              src={landingOwnerImg}
+              alt="Dua pendiri usaha menata produk di toko baru mereka pada pagi hari pembukaan"
+              fill
+              placeholder="blur"
+              sizes="(max-width: 860px) 100vw, 520px"
+              className={styles.trialPhoto}
+              style={{ objectPosition: 'right 25%' }}
+            />
+            <div className={styles.trialMediaScrim} aria-hidden="true" />
           </div>
         </div>
       </section>

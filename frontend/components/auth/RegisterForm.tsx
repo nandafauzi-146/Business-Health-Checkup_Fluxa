@@ -1,32 +1,26 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useEffect, useCallback, type FormEvent } from 'react'
-import Image from 'next/image'
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
-  Clock,
   Eye,
   EyeOff,
   LoaderCircle,
-  LockKeyhole,
-  Mail,
-  Phone,
-  Rocket,
   ShieldCheck,
-  Sparkles,
   UserRound,
-  Zap,
 } from 'lucide-react'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { createClient } from '@/lib/supabase/client'
 import { getAbsoluteUrl } from '@/lib/site-url'
-import { AnimatedBackground, AuthIntro, useAuthIntro } from './AuthVisuals'
+import AuthShell from './AuthShell'
 import TermsModal from '@/components/legal/TermsModal'
 import TurnstileWidget from './TurnstileWidget'
+import authRegisterVisualImg from '@/public/auth-register-visual.jpg'
+import styles from './auth.module.css'
 
 declare global {
   interface Window {
@@ -121,6 +115,32 @@ function GoogleIcon({ className }: { className?: string }) {
   )
 }
 
+function RegisterStepper({ activeStep }: { activeStep: 'choice' | 'plans' }) {
+  const isPlans = activeStep === 'plans'
+  return (
+    <nav className={styles.stepper} aria-label="Tahap pendaftaran">
+      <span className={`${styles.stepItem} ${styles.stepItemDone}`}>
+        <span className={styles.stepDot} aria-hidden="true">
+          <Check size={12} strokeWidth={2.5} />
+        </span>
+        <span>Data akun</span>
+      </span>
+      <span className={styles.stepSep} aria-hidden="true" />
+      <span className={`${styles.stepItem} ${isPlans ? styles.stepItemDone : styles.stepItemActive}`}>
+        <span className={styles.stepDot} aria-hidden="true">
+          {isPlans ? <Check size={12} strokeWidth={2.5} /> : '2'}
+        </span>
+        <span>Jalur akses</span>
+      </span>
+      <span className={styles.stepSep} aria-hidden="true" />
+      <span className={`${styles.stepItem} ${isPlans ? styles.stepItemActive : ''}`}>
+        <span className={styles.stepDot} aria-hidden="true">3</span>
+        <span>Pilih paket</span>
+      </span>
+    </nav>
+  )
+}
+
 export default function RegisterForm({
   initialStep = 'form',
   initialEmail = '',
@@ -131,7 +151,6 @@ export default function RegisterForm({
   unregisteredGoogle = false,
 }: RegisterFormProps) {
   const router = useRouter()
-  const { phase, introSymbolRef, introNameRef, brandLogoRef, brandNameRef } = useAuthIntro()
   const [fullName, setFullName] = useState(initialName)
   const [email, setEmail] = useState(initialEmail)
   const [phone, setPhone] = useState(initialPhone)
@@ -220,9 +239,14 @@ export default function RegisterForm({
       if (oauthError) {
         throw oauthError
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Google sign-up error:', err)
-      const rawMsg = err?.message || err?.msg || String(err || '')
+      const rawMsg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'msg' in err
+            ? String((err as { msg?: unknown }).msg || '')
+            : String(err || '')
       if (/provider is not enabled|unsupported provider/i.test(rawMsg)) {
         setError('Autentikasi Google belum diaktifkan di Supabase Dashboard. Buka menu Authentication > Providers > Google untuk mengaktifkannya.')
       } else {
@@ -269,7 +293,6 @@ export default function RegisterForm({
       return
     }
 
-    // Move to choice screen
     setStep('choice')
   }
 
@@ -277,7 +300,7 @@ export default function RegisterForm({
     setLoadingPlans(true)
     try {
       const res = await fetch('/api/subscription/plans')
-      const json = await res.json() as { plans?: PlanItem[] }
+      const json = (await res.json()) as { plans?: PlanItem[] }
       if (json.plans && json.plans.length > 0) {
         setPlans(json.plans)
       } else {
@@ -487,377 +510,365 @@ export default function RegisterForm({
     }
   }
 
-  return (
-    <main className="login-bg register-page">
-      <AnimatedBackground />
-      {phase !== 'login' && (
-        <AuthIntro phase={phase} symbolRef={introSymbolRef} nameRef={introNameRef} />
-      )}
+  const termsModal = (
+    <TermsModal
+      isOpen={showTermsModal}
+      onClose={() => setShowTermsModal(false)}
+      onAgree={() => {
+        setAgreedTerms(true)
+        clearError()
+      }}
+    />
+  )
 
-      {/* Screen 3: Free Trial Request Submitted */}
-      {step === 'trial_submitted' && (
-        <section
-          className={`login-card register-card is-${phase}`}
-          aria-live="polite"
-          aria-hidden={phase !== 'login'}
-          inert={phase !== 'login'}
-        >
-          <header className="login-brand login-stagger">
-            <div className="login-brand-logo" ref={brandLogoRef}>
-              <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
+  if (step === 'trial_submitted') {
+    return (
+      <>
+        <AuthShell variant="centered-card" maxWidth="sm">
+          <section className={styles.confirmBody} aria-live="polite">
+            <div className={styles.confirmIconWell} aria-hidden="true">
+              <ShieldCheck size={24} />
             </div>
-            <div>
-              <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>
-              <p className="login-brand-tagline">Kasir + Business Health AI</p>
+            <h1 className={styles.formTitle}>Pengajuan trial diterima</h1>
+            <p className={styles.formSubtitle}>
+              Terima kasih, {fullName.trim()}. Pengajuan Free Trial Anda sedang menunggu persetujuan Super Admin. Masa trial 7 hari dimulai setelah akun disetujui.
+            </p>
+            <div className={styles.confirmNotice}>
+              Informasi persetujuan akan dikirimkan ke <strong>{email}</strong>.
             </div>
-          </header>
-          <div className="login-welcome register-welcome">
-            <span className="register-eyebrow">PENGAJUAN TRIAL DITERIMA</span>
-            <h1>Terima kasih, {fullName.trim()}.</h1>
-            <p>Pengajuan akun Free Trial Anda sedang menunggu persetujuan Super Admin. Masa trial 7 hari akan dimulai setelah akun disetujui.</p>
-          </div>
-          <div className="register-notice login-stagger">
-            <ShieldCheck size={17} aria-hidden="true" />
-            <span>Informasi persetujuan akan kami kirimkan ke <strong>{email}</strong>.</span>
-          </div>
-          <Link className="login-submit register-back-link login-stagger" href="/">
-            Kembali ke Beranda <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </section>
-      )}
+            <Link className={styles.primaryBtn} href="/">
+              Kembali ke beranda
+            </Link>
+            <p className={styles.footerPrompt}>
+              Sudah disetujui? <Link href="/login">Masuk ke akun</Link>
+            </p>
+          </section>
+        </AuthShell>
+        {termsModal}
+      </>
+    )
+  }
 
-      {/* Screen 2: Choice between Subscribe Now and Free Trial */}
-      {step === 'choice' && (
-        <section
-          className={`login-card register-card is-${phase}`}
-          aria-labelledby="choice-title"
-          aria-hidden={phase !== 'login'}
-          inert={phase !== 'login'}
-          style={{ width: 'min(100%, 520px)' }}
-        >
-          <header className="login-brand login-stagger">
-            <div className="login-brand-logo" ref={brandLogoRef}>
-              <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
-            </div>
-            <div>
-              <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>
-              <p className="login-brand-tagline">Kasir + Business Health AI</p>
-            </div>
-          </header>
+  if (step === 'choice') {
+    return (
+      <>
+        <AuthShell variant="centered-card" maxWidth="md">
+          <section aria-labelledby="choice-title">
+            <RegisterStepper activeStep="choice" />
 
-          <div className="login-welcome register-welcome">
-            <span className="register-eyebrow">PILIH JALUR AKSES</span>
-            <h1 id="choice-title">Bagaimana Anda ingin memulai?</h1>
-            <p>Pilih jalur akses yang paling sesuai untuk bisnis Anda, {fullName.trim()}.</p>
-          </div>
-
-          {error && <p className="login-feedback login-feedback-error" role="alert">{error}</p>}
-
-          <div className="register-choice-wrap">
-            {/* Card 1: Subscribe Now */}
-            <div
-              className="register-choice-card is-featured"
-              onClick={() => !loading && handleOpenPlans()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  if (!loading) handleOpenPlans()
-                }
-              }}
-            >
-              <div className="register-choice-header">
-                <div className="register-choice-title">
-                  <Rocket size={18} color="#818cf8" />
-                  <span>Langganan Sekarang</span>
-                </div>
-                <span className="register-choice-badge badge-instant">
-                  <Zap size={11} /> Instan & Otomatis
-                </span>
-              </div>
-              <p className="register-choice-desc">
-                Langsung pilih paket langganan dan selesaikan pembayaran. Akun Anda langsung aktif otomatis tanpa antrean verifikasi manual.
+            <div className={styles.centeredHeader}>
+              <h1 id="choice-title" className={styles.formTitle}>
+                Pilih cara memulai
+              </h1>
+              <p className={styles.formSubtitle}>
+                Pilih jalur akses yang paling sesuai untuk usaha Anda, {fullName.trim()}.
               </p>
-              <ul className="register-choice-features">
-                <li><Check size={13} /> Akses penuh instan setelah pembayaran terkonfirmasi</li>
-                <li><Check size={13} /> Pembayaran aman via Midtrans (QRIS, VA Bank, dsb)</li>
-                <li><Check size={13} /> Tanpa menunggu persetujuan manual Super Admin</li>
-              </ul>
-              <div className="register-choice-action action-instant">
-                Pilih Paket & Bayar Sekarang <ArrowRight size={15} />
-              </div>
             </div>
 
-            {/* Card 2: Use Free Trial */}
-            <div
-              className="register-choice-card"
-              onClick={() => !loading && void handleSelectPath('trial')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  if (!loading) void handleSelectPath('trial')
-                }
-              }}
-            >
-              <div className="register-choice-header">
-                <div className="register-choice-title">
-                  <Sparkles size={18} color="#69dfff" />
-                  <span>Gunakan Free Trial</span>
-                </div>
-                <span className="register-choice-badge badge-trial">
-                  <Clock size={11} /> Gratis 7 Hari
-                </span>
-              </div>
-              <p className="register-choice-desc">
-                Ajukan masa uji coba gratis selama 7 hari. Permohonan Anda akan ditinjau dan diverifikasi terlebih dahulu oleh Super Admin.
+            {error && (
+              <p className={`${styles.feedback} ${styles.feedbackError} ${styles.bannerSpacing}`} role="alert">
+                {error}
               </p>
-              <ul className="register-choice-features">
-                <li><Check size={13} /> Gratis seluruh fitur operasional selama 7 hari</li>
-                <li><Clock size={13} /> Memerlukan verifikasi & persetujuan Super Admin</li>
-                <li><ShieldCheck size={13} /> Masa trial dimulai setelah disetujui</li>
-              </ul>
-              <div className="register-choice-action action-trial">
-                {loading ? (
-                  <><LoaderCircle size={15} className="login-spinner" /> Memproses...</>
-                ) : (
-                  <>Ajukan Free Trial 7 Hari <ArrowRight size={15} /></>
-                )}
+            )}
+
+            <div className={styles.choiceGrid}>
+              <div className={`${styles.choiceCard} ${styles.choiceCardFeatured}`}>
+                <div className={styles.choiceTop}>
+                  <h2 className={styles.choiceTitle}>Langganan sekarang</h2>
+                  <span className={`${styles.badge} ${styles.badgePrimary}`}>Instan</span>
+                </div>
+                <p className={styles.choiceDesc}>
+                  Pilih paket langganan dan selesaikan pembayaran. Akun langsung aktif tanpa menunggu verifikasi manual.
+                </p>
+                <ul className={styles.featureList}>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Akses penuh segera setelah pembayaran terkonfirmasi</span>
+                  </li>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Pembayaran melalui Midtrans (QRIS, Virtual Account, dan lainnya)</span>
+                  </li>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Tanpa menunggu persetujuan Super Admin</span>
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  onClick={() => !loading && handleOpenPlans()}
+                  disabled={loading}
+                >
+                  Pilih paket &amp; bayar
+                </button>
+              </div>
+
+              <div className={styles.choiceCard}>
+                <div className={styles.choiceTop}>
+                  <h2 className={styles.choiceTitle}>Free Trial 7 hari</h2>
+                  <span className={`${styles.badge} ${styles.badgeNeutral}`}>Gratis 7 hari</span>
+                </div>
+                <p className={styles.choiceDesc}>
+                  Ajukan uji coba gratis selama 7 hari. Permohonan Anda akan ditinjau terlebih dahulu oleh Super Admin.
+                </p>
+                <ul className={styles.featureList}>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Akses fitur operasional selama 7 hari tanpa biaya</span>
+                  </li>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Memerlukan verifikasi dan persetujuan Super Admin</span>
+                  </li>
+                  <li>
+                    <Check size={15} aria-hidden="true" />
+                    <span>Masa trial baru berjalan setelah akun disetujui</span>
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => !loading && void handleSelectPath('trial')}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <>
+                      <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" />
+                      <span>Memproses...</span>
+                    </>
+                  ) : (
+                    'Ajukan Free Trial 7 hari'
+                  )}
+                </button>
               </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            className="auth-back-link"
-            style={{ background: 'transparent', border: 'none', cursor: 'pointer', margin: '18px auto 0' }}
-            onClick={() => {
-              clearError()
-              setStep('form')
-            }}
-            disabled={loading}
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Ubah data pendaftaran
-          </button>
-        </section>
-      )}
-
-      {/* Screen 2.5: Select Available Subscription Plans */}
-      {step === 'plans' && (
-        <section
-          className={`login-card register-card is-${phase}`}
-          aria-labelledby="plans-title"
-          aria-hidden={phase !== 'login'}
-          inert={phase !== 'login'}
-          style={{ width: 'min(100%, 880px)' }}
-        >
-          <header className="login-brand login-stagger">
-            <div className="login-brand-logo" ref={brandLogoRef}>
-              <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
+            <div className={styles.backBtnWrap}>
+              <button
+                type="button"
+                className={styles.backBtn}
+                onClick={() => {
+                  clearError()
+                  setStep('form')
+                }}
+                disabled={loading}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+                <span>Ubah data pendaftaran</span>
+              </button>
             </div>
-            <div>
-              <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>
-              <p className="login-brand-tagline">Kasir + Business Health AI</p>
+          </section>
+        </AuthShell>
+        {termsModal}
+      </>
+    )
+  }
+
+  if (step === 'plans') {
+    const displayedPlans = plans.length > 0 ? plans : DEFAULT_PLANS
+    const phoneMissing = !phone || phone.trim() === ''
+
+    return (
+      <>
+        <AuthShell variant="centered-card" maxWidth="lg">
+          <section aria-labelledby="plans-title">
+            <RegisterStepper activeStep="plans" />
+
+            <div className={styles.centeredHeader}>
+              <h1 id="plans-title" className={styles.formTitle}>
+                Pilih paket untuk usaha Anda
+              </h1>
+              <p className={styles.formSubtitle}>
+                Setelah memilih paket, jendela pembayaran Midtrans akan terbuka untuk menyelesaikan aktivasi.
+              </p>
             </div>
-          </header>
 
-          <div className="login-welcome register-welcome">
-            <span className="register-eyebrow">PILIH PAKET LANGGANAN</span>
-            <h1 id="plans-title">Pilih Paket Terbaik untuk Usaha Anda</h1>
-            <p>Pilih paket langganan untuk bisnis Anda, {fullName.trim()}. Setelah memilih paket, pop-up pembayaran Midtrans Sandbox akan langsung terbuka.</p>
-          </div>
+            {error && (
+              <p className={`${styles.feedback} ${styles.feedbackError} ${styles.bannerSpacing}`} role="alert">
+                {error}
+              </p>
+            )}
 
-          {error && <p className="login-feedback login-feedback-error" role="alert">{error}</p>}
-
-          {/* Customer Contact Details (Sent to Midtrans API) */}
-          <div style={{
-            background: 'rgba(18, 29, 49, 0.75)',
-            border: '1px solid rgba(116, 151, 226, 0.18)',
-            borderRadius: 14,
-            padding: '14px 18px',
-            marginBottom: 16,
-            textAlign: 'left',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
-                Data Pemesan untuk Tagihan Midtrans
-              </span>
-              <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-                Nama, Email &amp; WhatsApp
-              </span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 4 }}>
-                  Nama Lengkap
-                </label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nama Lengkap"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    color: '#ffffff',
-                    fontSize: '13px',
-                  }}
-                />
+            <div className={styles.billingBox}>
+              <div className={styles.billingHeader}>
+                <span className={styles.billingTitle}>Data pemesan untuk tagihan</span>
+                <span className={styles.billingHint}>Digunakan untuk penerbitan tagihan Midtrans</span>
               </div>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 4 }}>
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@email.com"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    color: '#ffffff',
-                    fontSize: '13px',
-                  }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#94a3b8', display: 'block', marginBottom: 4 }}>
-                  No. WhatsApp / HP {(!phone || phone.trim() === '') && <span style={{ color: '#f87171' }}>* (Wajib)</span>}
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="08xxxxxxxxxx"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: (!phone || phone.trim() === '') ? '1.5px solid #ef4444' : '1px solid rgba(255, 255, 255, 0.12)',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    color: '#ffffff',
-                    fontSize: '13px',
-                  }}
-                />
+              <div className={styles.billingGrid}>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="billing-name">
+                    Nama lengkap
+                  </label>
+                  <input
+                    id="billing-name"
+                    type="text"
+                    className={styles.textInput}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Nama lengkap"
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="billing-email">
+                    Email
+                  </label>
+                  <input
+                    id="billing-email"
+                    type="email"
+                    className={styles.textInput}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="billing-phone">
+                    No. WhatsApp / HP {phoneMissing && <span className={styles.requiredMark}>* (wajib)</span>}
+                  </label>
+                  <input
+                    id="billing-phone"
+                    type="tel"
+                    className={`${styles.textInput} ${phoneMissing ? styles.billingInputInvalid : ''}`}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                  />
+                </div>
               </div>
             </div>
-          </div>
 
-          {loadingPlans ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '48px 0', gap: 10, color: '#94a3b8' }}>
-              <LoaderCircle size={22} className="login-spinner" />
-              <span>Memuat paket langganan aktif...</span>
-            </div>
-          ) : (
-            <div className="register-plans-grid">
-              {(plans.length > 0 ? plans : DEFAULT_PLANS).map((plan) => {
-                const isGrowth = plan.name.toLowerCase().includes('growth')
-                const isThisLoading = loading && selectedPlanId === plan.id
-                return (
-                  <div
-                    key={plan.id}
-                    className={`register-plan-card ${isGrowth ? 'is-featured' : ''}`}
-                  >
-                    {isGrowth && <span className="register-plan-badge">Rekomendasi</span>}
-                    <div>
-                      <h3 className="register-plan-name">{plan.name}</h3>
-                      <p className="register-plan-desc">{plan.description}</p>
-                      <div className="register-plan-price-wrap">
-                        <span className="register-plan-price">{money.format(plan.price)}</span>
-                        <span className="register-plan-duration">/ {plan.duration_days} hari</span>
+            {loadingPlans ? (
+              <div className={styles.plansLoading}>
+                <LoaderCircle size={20} className={styles.spinner} aria-hidden="true" />
+                <span>Memuat paket langganan...</span>
+              </div>
+            ) : (
+              <div className={styles.plansGrid}>
+                {displayedPlans.map((plan) => {
+                  const isGrowth = plan.name.toLowerCase().includes('growth')
+                  const isThisLoading = loading && selectedPlanId === plan.id
+                  return (
+                    <article
+                      key={plan.id}
+                      className={`${styles.planCard} ${isGrowth ? styles.planCardFeatured : ''}`}
+                    >
+                      <div className={styles.planTopRow}>
+                        <h2 className={styles.planName}>{plan.name}</h2>
+                        {isGrowth && (
+                          <span className={`${styles.badge} ${styles.badgePrimary}`}>Paling Populer</span>
+                        )}
                       </div>
-                      <div className="register-plan-meta">
-                        <UserRound size={13} />
-                        <span>Kapasitas {plan.max_users} pengguna tim</span>
+                      <p className={styles.planDesc}>{plan.description}</p>
+                      <div className={styles.planPriceWrap}>
+                        <span className={styles.planPrice}>{money.format(plan.price)}</span>
+                        <span className={styles.planDuration}>/ {plan.duration_days} hari</span>
                       </div>
-                      <ul className="register-plan-features">
+                      <div className={styles.planCapacity}>
+                        <UserRound size={13} aria-hidden="true" />
+                        <span>Hingga {plan.max_users} pengguna tim</span>
+                      </div>
+                      <div className={styles.planDivider} />
+                      <ul className={styles.planFeatures}>
                         {(plan.features || []).map((feat, idx) => (
                           <li key={idx}>
-                            <Check size={13} />
+                            <Check size={14} aria-hidden="true" />
                             <span>{feat}</span>
                           </li>
                         ))}
                       </ul>
-                    </div>
-                    <button
-                      type="button"
-                      className="register-plan-btn"
-                      onClick={() => void handleSelectPlanAndPay(plan)}
-                      disabled={loading}
-                    >
-                      {isThisLoading ? (
-                        <><LoaderCircle size={15} className="login-spinner" /> Memproses...</>
-                      ) : (
-                        <>Pilih & Bayar Paket Ini <ArrowRight size={14} /></>
-                      )}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+                      <button
+                        type="button"
+                        className={isGrowth ? styles.primaryBtn : styles.secondaryBtn}
+                        onClick={() => void handleSelectPlanAndPay(plan)}
+                        disabled={loading}
+                      >
+                        {isThisLoading ? (
+                          <>
+                            <LoaderCircle size={15} className={styles.spinner} aria-hidden="true" />
+                            <span>Memproses...</span>
+                          </>
+                        ) : (
+                          'Pilih & bayar'
+                        )}
+                      </button>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
 
-          <button
-            type="button"
-            className="register-plans-back"
-            onClick={() => {
-              clearError()
-              setStep('choice')
-            }}
-            disabled={loading}
-          >
-            <ArrowLeft size={15} /> Kembali ke Pilihan Akses
-          </button>
-        </section>
-      )}
-
-      {/* Screen 1: Registration Input Form */}
-      {step === 'form' && (
-        <section
-          className={`login-card register-card is-${phase}`}
-          aria-labelledby="register-title"
-          aria-hidden={phase !== 'login'}
-          inert={phase !== 'login'}
-        >
-          <header className="login-brand login-stagger">
-            <div className="login-brand-logo" ref={brandLogoRef}>
-              <Image src="/Fluxa-Logo.webp" alt="" aria-hidden="true" width={42} height={42} priority />
+            <div className={styles.backBtnWrap}>
+              <button
+                type="button"
+                className={styles.backBtn}
+                onClick={() => {
+                  clearError()
+                  setStep('choice')
+                }}
+                disabled={loading}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+                <span>Kembali ke pilihan akses</span>
+              </button>
             </div>
-            <div>
-              <p className="login-brand-name" ref={brandNameRef}>Fluxa</p>
-              <p className="login-brand-tagline">Kasir + Business Health AI</p>
-            </div>
-          </header>
+          </section>
+        </AuthShell>
+        {termsModal}
+      </>
+    )
+  }
 
-          <div className="login-welcome register-welcome">
-            <span className="register-eyebrow">MULAI BERSAMA FLUXA</span>
-            <h1 id="register-title">Buat akun bisnis Anda.</h1>
-            <p>Daftar sekarang untuk memilih paket langganan instan atau ajukan free trial 7 hari.</p>
+  return (
+    <>
+      <AuthShell
+        variant="split-card"
+        cardSize="register"
+        singleSlide={{
+          image: authRegisterVisualImg,
+          alt: 'Pemilik usaha menyiapkan pendaftaran akun bisnis Fluxa di ruang toko',
+          title: 'Mulai kelola usaha lebih rapi',
+          description: 'Buat akun dalam beberapa menit untuk mencatat transaksi kasir, memantau stok, dan melihat laporan usaha otomatis.',
+          objectPosition: 'center 25%',
+        }}
+      >
+        <section aria-labelledby="register-title">
+          <div className={styles.formHeader}>
+            <Link
+              className={styles.formBrand}
+              href="/"
+              aria-label="Fluxa, kembali ke beranda"
+              title="Kembali ke beranda"
+            >
+              <Image src="/Fluxa-Logo.webp" alt="Logo Fluxa" width={28} height={28} priority />
+              <span>
+                fluxa<span className={styles.brandDot}>.</span>
+              </span>
+            </Link>
+            <p className={styles.formStepTag}>Langkah 1 dari 3 · Data akun</p>
+            <h1 id="register-title" className={styles.formTitle}>
+              Buat akun bisnis
+            </h1>
+            <p className={styles.formSubtitle}>
+              Daftar untuk memilih paket langganan atau mencoba gratis 7 hari.
+            </p>
           </div>
 
           {unregisteredGoogle && (
-            <p className="login-feedback login-feedback-error" role="alert">
+            <p className={`${styles.feedback} ${styles.feedbackError} ${styles.bannerSpacing}`} role="alert">
               Akun Google Anda belum terdaftar di Fluxa. Silakan lakukan registrasi terlebih dahulu.
             </p>
           )}
 
-          <form className="login-form register-form" onSubmit={handleFormContinue}>
-            <div className="login-field login-stagger">
-              <label htmlFor="register-name">Nama lengkap</label>
-              <div className="login-input-wrap">
-                <UserRound size={17} aria-hidden="true" />
+          <form className={`${styles.form} ${styles.formCompact}`} onSubmit={handleFormContinue}>
+            <div className={styles.fieldRow}>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="register-name">
+                  Nama lengkap
+                </label>
                 <input
                   id="register-name"
+                  className={styles.textInput}
                   autoCapitalize="words"
                   autoComplete="name"
                   maxLength={120}
@@ -871,36 +882,14 @@ export default function RegisterForm({
                   disabled={loading}
                 />
               </div>
-            </div>
 
-            <div className="login-field login-stagger">
-              <label htmlFor="register-email">Alamat email</label>
-              <div className="login-input-wrap">
-                <Mail size={17} aria-hidden="true" />
-                <input
-                  id="register-email"
-                  type="email"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value)
-                    clearError()
-                  }}
-                  placeholder="nama@email.com"
-                  spellCheck={false}
-                  disabled={loading}
-                />
-              </div>
-            </div>
-
-            <div className="login-field login-stagger">
-              <label htmlFor="register-phone">Nomor telepon <span className="register-optional">(opsional)</span></label>
-              <div className="login-input-wrap">
-                <Phone size={17} aria-hidden="true" />
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="register-phone">
+                  No. WhatsApp <span className={styles.optional}>(opsional)</span>
+                </label>
                 <input
                   id="register-phone"
+                  className={styles.textInput}
                   type="tel"
                   autoComplete="tel"
                   maxLength={32}
@@ -915,12 +904,36 @@ export default function RegisterForm({
               </div>
             </div>
 
-            <div className="login-field login-stagger">
-              <label htmlFor="register-password">Kata sandi</label>
-              <div className="login-input-wrap">
-                <LockKeyhole size={17} aria-hidden="true" />
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="register-email">
+                Alamat email
+              </label>
+              <input
+                id="register-email"
+                className={styles.textInput}
+                type="email"
+                autoCapitalize="none"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  clearError()
+                }}
+                placeholder="nama@email.com"
+                spellCheck={false}
+                disabled={loading}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="register-password">
+                Kata sandi
+              </label>
+              <div className={styles.passwordWrap}>
                 <input
                   id="register-password"
+                  className={`${styles.textInput} ${styles.passwordInput}`}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   minLength={8}
@@ -935,7 +948,7 @@ export default function RegisterForm({
                   disabled={loading}
                 />
                 <button
-                  className="login-password-toggle"
+                  className={styles.passwordToggle}
                   type="button"
                   onClick={(event) => {
                     event.preventDefault()
@@ -944,75 +957,38 @@ export default function RegisterForm({
                   aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                   disabled={loading}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
 
-            <div className="register-divider login-stagger" role="separator" aria-label="atau daftar dengan akun Google">
-              <span className="register-divider-line" />
-              <span className="register-divider-text">atau</span>
-              <span className="register-divider-line" />
-            </div>
-
-            <button
-              type="button"
-              className="register-google-btn login-stagger"
-              onClick={handleGoogleSignUp}
-              disabled={loading || googleLoading}
-              aria-label="Daftar dengan akun Google"
-            >
-              {googleLoading ? (
-                <>
-                  <LoaderCircle size={17} className="login-spinner" aria-hidden="true" />
-                  <span>Menghubungkan ke Google...</span>
-                </>
-              ) : (
-                <>
-                  <GoogleIcon />
-                  <span>Daftar dengan Akun Google</span>
-                </>
-              )}
-            </button>
-
-            <div className="login-field login-stagger" style={{ marginTop: '8px', marginBottom: '14px' }}>
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', userSelect: 'none' }}>
-                <input
-                  type="checkbox"
-                  id="register-agree-terms"
-                  checked={agreedTerms}
-                  onChange={(event) => {
-                    setAgreedTerms(event.target.checked)
-                    clearError()
+            <label className={styles.termsLabel} htmlFor="register-agree-terms">
+              <input
+                type="checkbox"
+                id="register-agree-terms"
+                className={styles.termsCheckbox}
+                checked={agreedTerms}
+                onChange={(event) => {
+                  setAgreedTerms(event.target.checked)
+                  clearError()
+                }}
+                disabled={loading}
+              />
+              <span>
+                Saya telah membaca dan menyetujui{' '}
+                <button
+                  type="button"
+                  className={styles.termsLink}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    setShowTermsModal(true)
                   }}
-                  disabled={loading}
-                  style={{ marginTop: '3px', accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer', flexShrink: 0 }}
-                />
-                <span style={{ fontSize: '12px', color: '#b8c8e6', lineHeight: 1.5 }}>
-                  Saya telah membaca dan menyetujui{' '}
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.preventDefault()
-                      setShowTermsModal(true)
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      padding: 0,
-                      color: '#69dfff',
-                      textDecoration: 'underline',
-                      cursor: 'pointer',
-                      fontSize: 'inherit',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Syarat dan Ketentuan
-                  </button>{' '}
-                  Layanan Fluxa.
-                </span>
-              </label>
-            </div>
+                >
+                  Syarat dan Ketentuan
+                </button>{' '}
+                Layanan Fluxa.
+              </span>
+            </label>
 
             <TurnstileWidget
               action="register"
@@ -1023,31 +999,49 @@ export default function RegisterForm({
               disabled={loading || googleLoading}
             />
 
-            {error && <p className="login-feedback login-feedback-error" role="alert">{error}</p>}
-            <button className="login-submit register-submit login-stagger" type="submit" disabled={loading}>
-              Lanjutkan ke Pilihan Akses <ArrowRight size={17} />
+            {error && (
+              <p className={`${styles.feedback} ${styles.feedbackError}`} role="alert">
+                {error}
+              </p>
+            )}
+
+            <button className={styles.primaryBtn} type="submit" disabled={loading || googleLoading}>
+              Lanjutkan
+            </button>
+
+            <div className={styles.divider} role="separator" aria-label="atau daftar dengan akun Google">
+              <span className={styles.dividerLine} />
+              <span>atau</span>
+              <span className={styles.dividerLine} />
+            </div>
+
+            <button
+              type="button"
+              className={styles.googleBtn}
+              onClick={handleGoogleSignUp}
+              disabled={loading || googleLoading}
+              aria-label="Daftar dengan akun Google"
+            >
+              {googleLoading ? (
+                <>
+                  <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" />
+                  <span>Menghubungkan ke Google...</span>
+                </>
+              ) : (
+                <>
+                  <GoogleIcon />
+                  <span>Daftar dengan Google</span>
+                </>
+              )}
             </button>
           </form>
 
-          <div className="register-notice login-stagger">
-            <ShieldCheck size={16} aria-hidden="true" />
-            <p>Tersedia pilihan Langganan Langsung (langsung aktif) atau Free Trial 7 Hari (verifikasi Super Admin).</p>
-          </div>
-          <p className="login-register-prompt login-stagger">Sudah punya akun? <Link href="/login">Masuk di sini</Link></p>
-          <Link className="auth-back-link login-stagger" href="/">
-            <ArrowLeft size={15} aria-hidden="true" />
-            Beranda
-          </Link>
+          <p className={styles.footerPrompt}>
+            Sudah punya akun? <Link href="/login">Masuk</Link>
+          </p>
         </section>
-      )}
-      <TermsModal
-        isOpen={showTermsModal}
-        onClose={() => setShowTermsModal(false)}
-        onAgree={() => {
-          setAgreedTerms(true)
-          clearError()
-        }}
-      />
-    </main>
+      </AuthShell>
+      {termsModal}
+    </>
   )
 }
