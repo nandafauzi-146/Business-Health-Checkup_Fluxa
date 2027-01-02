@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Package, Search, PlusCircle, ArrowDownRight, ArrowUpRight, History, AlertCircle, RefreshCw, Layers, X, Check } from 'lucide-react'
+import { Package, Search, History, RefreshCw, Layers, X, Check } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard, StatusTag, FormatRupiah } from '@/components/ui/Cards'
 import { createClient } from '@/lib/supabase/client'

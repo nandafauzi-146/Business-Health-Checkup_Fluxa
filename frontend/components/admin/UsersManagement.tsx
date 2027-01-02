@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Users, Search, Shield, Phone, Mail, UserCheck, ShieldCheck, UserCog, Plus, Edit, Trash2, X, Check, Lock, AlertTriangle } from 'lucide-react'
+import { Users, Search, Shield, Phone, ShieldCheck, UserCog, Plus, Edit, Trash2, X, Check } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard, StatusTag } from '@/components/ui/Cards'
 import { getUserFacingError } from '@/lib/user-facing-error'

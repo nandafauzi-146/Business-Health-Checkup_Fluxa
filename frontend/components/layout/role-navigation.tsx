@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Boxes, Building2, ClipboardList, CreditCard, DollarSign, FileText, Globe,
+  Activity, BarChart3, Boxes, ClipboardList, CreditCard, DollarSign, FileText, Globe,
   Layers, LayoutDashboard, Package, Scale, Settings2, ShieldCheck, ShoppingCart,
   Sparkles, Tag, Tags, TrendingUp, Users
 } from 'lucide-react'

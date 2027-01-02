@@ -105,7 +105,6 @@
   border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
-.statusFailed,
 .badgeFailed {
   background: var(--bads);
   color: var(--bad);
@@ -254,26 +253,6 @@
   background: var(--accs);
 }
 
-.btnDangerOutline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: transparent;
-  color: var(--bad);
-  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
-  border-radius: 10px;
-  padding: 11px 16px;
-  font-weight: 600;
-  font-size: 0.88rem;
-  cursor: pointer;
-  transition: all 160ms ease;
-}
-
-.btnDangerOutline:hover:not(:disabled) {
-  background: var(--bads);
-}
-
 /* Instructions Box */
 .qrisGuide {
   background: var(--bg);
@@ -304,19 +283,6 @@
 }
 
 /* Plans Section */
-.plansSection {
-  display: grid;
-  gap: 16px;
-}
-
-.plansSectionTitle {
-  font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  margin: 0;
-}
-
 .plans {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -580,19 +546,6 @@
   padding: 20px;
 }
 
-.modalCard {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.25);
-  max-width: 480px;
-  width: 100%;
-  padding: 26px;
-  display: grid;
-  gap: 18px;
-  color: var(--ink);
-}
-
 .modalTitle {
   font-size: 1.3rem;
   font-weight: 800;
@@ -755,12 +708,6 @@
   transform: translateY(-1px);
 }
 
-.methodCardActive {
-  border-color: var(--acc);
-  background: var(--accs);
-  box-shadow: 0 0 0 1px var(--acc);
-}
-
 .methodHeader {
   display: flex;
   align-items: center;
@@ -790,23 +737,6 @@
   color: var(--mute);
   line-height: 1.4;
   margin: 0;
-}
-
-.bankIconsList {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.bankPill {
-  font-size: 0.66rem;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px 5px;
 }
 
 /* Login Recovery Hint */

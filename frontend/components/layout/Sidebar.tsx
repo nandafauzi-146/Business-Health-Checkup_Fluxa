@@ -161,7 +161,7 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
             }
           }
         }
-      } catch (e) {
+      } catch {
         // ignore error
       }
     }
@@ -262,7 +262,6 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
         ? 'Owner'
         : 'Super Admin'
   const dashboardHref = role === 'super_admin' ? '/super-admin' : role === 'kasir' ? '/kasir' : `/${role}`
-  const roleColor = 'var(--acc)'
   const closeMobileSidebar = () => {
     setMobileOpen(false)
     setHoverOpen(false)
@@ -418,7 +417,6 @@ export default function Sidebar({ role, userName, activeShift: initialShift, acc
             <div className="sidebar-nav-group" key={group.label}>
               <div className="nav-group-label sidebar-label">{group.label}</div>
               {group.items.map(item => {
-                const rootHref = role === 'super_admin' ? '/super-admin' : '/' + role
                 const badge = role === 'admin' && item.href === '/admin/transaksi'
                   ? pendingRefundCount
                   : item.badge

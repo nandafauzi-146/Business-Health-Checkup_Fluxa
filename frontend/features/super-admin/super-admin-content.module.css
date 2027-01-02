@@ -43,7 +43,6 @@
 .loading { display: grid; min-height: 110px; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: 10px; }
 .loading span { height: 52px; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(100deg, var(--bg) 25%, var(--panel) 45%, var(--bg) 65%); background-size: 220% 100%; animation: shimmer 1.4s ease-in-out infinite; }
 .empty { display: flex; min-height: 110px; align-items: center; justify-content: center; gap: 9px; color: var(--mute); font-size: 12px; }
-.spinner { width: 17px; height: 17px; border: 2px solid var(--line); border-top-color: var(--acc); border-radius: 50%; animation: spin .7s linear infinite; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .filters input, .filters select { min-height: 38px; min-width: 150px; padding: 0 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--input-bg); font: inherit; font-size: 12px; }
 .filters input { flex: 1 1 220px; }
@@ -130,4 +129,4 @@
 @keyframes shimmer { to { background-position: -220% 0; } }
 @media (max-width: 1000px) { .statsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboardGrid { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .heading { align-items: flex-start; flex-direction: column; } .filters { flex-direction: column; } .filters input, .filters select, .filters button { width: 100%; min-width: 0; } .statsGrid { grid-template-columns: 1fr 1fr; gap: 8px; } .statCard { min-height: 78px; gap: 8px; padding: 10px; } .statIcon { width: 32px; height: 32px; flex-basis: 32px; } .statCard strong { font-size: 18px; } .statCard > div > span { font-size: 10px; } .panel { padding: 13px; } .pager { align-items: flex-start; flex-direction: column; } .errorBox { align-items: flex-start; flex-direction: column; } }
-@media (prefers-reduced-motion: reduce) { .spinner, .spin, .loading span { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+@media (prefers-reduced-motion: reduce) { .spin, .loading span { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }

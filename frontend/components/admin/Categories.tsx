@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Layers, Edit, Trash2, X, Check, Folder } from 'lucide-react'
+import { Plus, Search, Edit, Trash2, X, Check, Folder } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard } from '@/components/ui/Cards'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'

@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Package, DollarSign, TrendingUp, AlertTriangle, Search, Layers } from 'lucide-react'
+import { DollarSign, TrendingUp, AlertTriangle, Search, Layers } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
-import { KpiCard, SectionCard, StatusTag, FormatRupiah } from '@/components/ui/Cards'
+import { SectionCard, StatusTag, FormatRupiah } from '@/components/ui/Cards'
 
 interface ProductValuation {
   id: string

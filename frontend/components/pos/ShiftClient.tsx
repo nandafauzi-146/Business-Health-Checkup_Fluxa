@@ -2,14 +2,13 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import {
-  Clock, DollarSign, Check, X, TrendingUp, TrendingDown,
-  AlertCircle, Users, Activity, ShieldCheck, Search,
-  Calendar, Eye, Receipt, Printer, ArrowRight, Sparkles,
-  CheckCircle2, AlertTriangle, Layers, RefreshCw, ShoppingCart
+  Clock, DollarSign, X, TrendingUp, TrendingDown,
+  Users, Activity, ShieldCheck, Search,
+  Calendar, Eye, Receipt,
+  CheckCircle2, RefreshCw, ShoppingCart
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { PageHeader } from '@/components/layout/Topbar'
-import { SectionCard, StatusTag, KpiCard } from '@/components/ui/Cards'
+import { SectionCard, StatusTag } from '@/components/ui/Cards'
 import { BukaShiftModal, TutupShiftModal } from '@/components/pos/KasMasukModal'
 import { cleanUUID, fetchShiftExpenses, ShiftExpenseItem } from '@/lib/cash-reconciliation'
 import MonthNavigator, { getCurrentYearMonth, formatMonthIndo } from '@/components/ui/MonthNavigator'

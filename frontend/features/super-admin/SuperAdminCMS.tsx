@@ -1,7 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
-import Link from 'next/link'
+import { useState, useEffect, useCallback } from 'react'
 import {
   ExternalLink,
   Save,
@@ -22,7 +21,6 @@ import {
   ArrowRight,
   Headset,
   CreditCard,
-  Check,
 } from 'lucide-react'
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog'
 import type { LandingCMSContent, FeatureItem, FAQItem, PackageItem } from '@/lib/cms'

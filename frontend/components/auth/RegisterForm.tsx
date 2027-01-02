@@ -772,14 +772,15 @@ export default function RegisterForm({
                 <span>Memuat paket langganan...</span>
               </div>
             ) : (
-              <div className={styles.plansGrid}>
+              <div className={`${styles.plansGrid}${displayedPlans.length === 4 ? ` ${styles.plansGridFour}` : ''}`}>
                 {displayedPlans.map((plan) => {
                   const isGrowth = plan.name.toLowerCase().includes('growth')
                   const isThisLoading = loading && selectedPlanId === plan.id
                   return (
                     <article
                       key={plan.id}
-                      className={`${styles.planCard} ${isGrowth ? styles.planCardFeatured : ''}`}
+                      tabIndex={0}
+                      className={styles.planCard}
                     >
                       <div className={styles.planTopRow}>
                         <h2 className={styles.planName}>{plan.name}</h2>
@@ -807,7 +808,7 @@ export default function RegisterForm({
                       </ul>
                       <button
                         type="button"
-                        className={isGrowth ? styles.primaryBtn : styles.secondaryBtn}
+                        className={`${styles.secondaryBtn} ${styles.planActionBtn}`}
                         onClick={() => void handleSelectPlanAndPay(plan)}
                         disabled={loading}
                       >

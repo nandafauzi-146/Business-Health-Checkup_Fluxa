@@ -461,7 +461,7 @@
 }
 
 .footerHandover a {
-  color: #16a34a;
+  color: #16a34a !important;
   font-weight: 600;
   text-decoration: none;
   display: inline-flex;
@@ -474,16 +474,54 @@
   text-decoration: underline;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 680px) {
   .floatingContainer {
-    bottom: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     right: 16px;
   }
+
+  .launcherButton {
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    border-radius: 50%;
+  }
+
+  .launcherIconWrap {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  .launcherText {
+    display: none;
+  }
+
+  .onlineBadge {
+    top: 2px;
+    right: 2px;
+    width: 11px;
+    height: 11px;
+  }
+
   .chatWindow {
     width: calc(100vw - 32px);
-    height: calc(100vh - 100px);
+    height: min(540px, calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)));
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
     bottom: 0;
     right: 0;
+    border-radius: 18px;
+  }
+
+  .inputForm {
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .chatInput {
+    font-size: 16px;
   }
 }
 
@@ -573,6 +611,6 @@
 }
 
 :global(html[data-theme="dark"]) .footerHandover a {
-  color: #34d399;
+  color: #34d399 !important;
 }
 

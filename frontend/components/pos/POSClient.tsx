@@ -7,7 +7,7 @@ import { BukaShiftModal } from '@/components/pos/KasMasukModal'
 import { fetchShiftExpenses } from '@/lib/cash-reconciliation'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { fetchActivePromotions } from '@/lib/active-promotions'
-import { convertUnit, calculateCartSharedIngredients, type CartProductRequirement } from '@/lib/unit-conversion'
+import { convertUnit, calculateCartSharedIngredients } from '@/lib/unit-conversion'
 import {
   decryptStorageEventValue,
   hashStorageKey,
@@ -116,8 +116,8 @@ export default function POSClient({
   const supabase = createClient()
   const [products, setProducts] = useState<any[]>(initialProducts)
   const [productsError, setProductsError] = useState<string | null>(initialProductsError)
-  const [ingredients, setIngredients] = useState<any[]>(initialIngredients)
-  const [rawMaterials, setRawMaterials] = useState<any[]>(initialRawMaterials)
+  const [ingredients] = useState<any[]>(initialIngredients)
+  const [rawMaterials] = useState<any[]>(initialRawMaterials)
 
   // Shift state — dikelola di sini agar BukaShiftModal bisa update tanpa reload
   const [activeShift, setActiveShift] = useState<any>(initialShift)

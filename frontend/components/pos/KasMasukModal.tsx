@@ -19,7 +19,7 @@ import { getUserFacingError } from '@/lib/user-facing-error'
 import {
   Wallet, ShieldCheck, Check, TrendingUp, TrendingDown,
   Clock, AlertTriangle, FileText, LogOut, CheckCircle2,
-  DollarSign, ArrowRight, X, Plus, ChevronUp, ChevronDown,
+  DollarSign, X, Plus, ChevronUp,
   Tag, UploadCloud, RefreshCw, Loader2, User
 } from 'lucide-react'
 import { cleanUUID, submitCashierExpense, fetchShiftExpenses } from '@/lib/cash-reconciliation'
@@ -536,7 +536,7 @@ export function TutupShiftModal({ activeShift, userId, onSuccess, onCancel }: Tu
   const [expenseAmount, setExpenseAmount] = useState('')
   const [expenseCategory, setExpenseCategory] = useState('')
   const [expenseDesc, setExpenseDesc] = useState('')
-  const [expenseCashImpact, setExpenseCashImpact] = useState(true)
+  const [expenseCashImpact] = useState(true)
   const [expenseReceiptFile, setExpenseReceiptFile] = useState<File | null>(null)
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([])
   const [loadingCategories, setLoadingCategories] = useState(false)

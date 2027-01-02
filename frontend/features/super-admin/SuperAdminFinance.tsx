@@ -2,19 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
   Building2,
-  Calendar,
   CheckCircle2,
   Clock3,
-  CreditCard,
   DollarSign,
-  Download,
   FileSpreadsheet,
-  Filter,
   Info,
   Layers,
   Percent,
@@ -104,7 +99,6 @@ type ExpenseSummary = {
 }
 
 const money = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
-const numberFormat = new Intl.NumberFormat('id-ID')
 const dateTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 const dateOnly = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })
 
