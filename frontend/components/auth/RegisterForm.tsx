@@ -572,7 +572,18 @@ export default function RegisterForm({
             )}
 
             <div className={styles.choiceGrid}>
-              <div className={`${styles.choiceCard} ${styles.choiceCardFeatured}`}>
+              <div
+                role="button"
+                tabIndex={0}
+                className={styles.choiceCard}
+                onClick={() => !loading && handleOpenPlans()}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !loading) {
+                    e.preventDefault()
+                    handleOpenPlans()
+                  }
+                }}
+              >
                 <div className={styles.choiceTop}>
                   <h2 className={styles.choiceTitle}>Langganan sekarang</h2>
                   <span className={`${styles.badge} ${styles.badgePrimary}`}>Instan</span>
@@ -596,15 +607,29 @@ export default function RegisterForm({
                 </ul>
                 <button
                   type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => !loading && handleOpenPlans()}
+                  className={`${styles.secondaryBtn} ${styles.choiceActionBtn}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (!loading) handleOpenPlans()
+                  }}
                   disabled={loading}
                 >
                   Pilih paket &amp; bayar
                 </button>
               </div>
 
-              <div className={styles.choiceCard}>
+              <div
+                role="button"
+                tabIndex={0}
+                className={styles.choiceCard}
+                onClick={() => !loading && void handleSelectPath('trial')}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !loading) {
+                    e.preventDefault()
+                    void handleSelectPath('trial')
+                  }
+                }}
+              >
                 <div className={styles.choiceTop}>
                   <h2 className={styles.choiceTitle}>Free Trial 7 hari</h2>
                   <span className={`${styles.badge} ${styles.badgeNeutral}`}>Gratis 7 hari</span>
@@ -628,8 +653,11 @@ export default function RegisterForm({
                 </ul>
                 <button
                   type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() => !loading && void handleSelectPath('trial')}
+                  className={`${styles.secondaryBtn} ${styles.choiceActionBtn}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (!loading) void handleSelectPath('trial')
+                  }}
                   disabled={loading}
                 >
                   {loading ? (

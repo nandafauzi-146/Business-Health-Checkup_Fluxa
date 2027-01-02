@@ -877,12 +877,63 @@
   border-radius: 16px;
   border: 1px solid var(--auth-border);
   background: var(--auth-surface-inset);
+  box-shadow: none;
   overflow: hidden;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  cursor: pointer;
+  transition: border-color 240ms ease, background-color 240ms ease, box-shadow 240ms ease;
+}
+
+.choiceCard::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
 }
 
 .choiceCard:hover {
-  border-color: var(--auth-primary-border);
+  border-color: #3478f6;
+  background: var(--auth-surface);
+  box-shadow: 0 14px 32px -16px rgba(37, 99, 235, 0.24);
+}
+
+:global(html[data-theme="dark"]) .choiceCard:hover {
+  border-color: rgba(79, 131, 255, 0.72);
+  background: #10203d;
+  box-shadow: 0 16px 36px -14px rgba(37, 99, 235, 0.34);
+}
+
+.choiceCard:hover::before {
+  opacity: 1;
+}
+
+.choiceCard:focus-visible {
+  outline: none;
+  box-shadow: var(--auth-focus-ring);
+  border-color: var(--auth-primary);
+}
+
+.choiceActionBtn {
+  transition: background-color 240ms ease, border-color 240ms ease, color 240ms ease, box-shadow 240ms ease;
+}
+
+.choiceCard:hover .choiceActionBtn {
+  background: var(--auth-primary);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.24);
+}
+
+.choiceCard:hover .choiceActionBtn:hover:not(:disabled) {
+  background: var(--auth-primary-hover);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32);
 }
 
 .choiceCardFeatured {
@@ -904,6 +955,7 @@
   right: 0;
   height: 2.5px;
   background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
+  opacity: 1;
 }
 
 .choiceTop {
@@ -1296,6 +1348,8 @@
   .secondaryBtn,
   .googleBtn,
   .choiceCard,
+  .choiceCard::before,
+  .choiceActionBtn,
   .planCard,
   .themeToggle,
   .backBtn,
