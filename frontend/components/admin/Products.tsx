@@ -2,9 +2,9 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react'
 import {
-  Plus, Search, Package, Edit, Trash2, X, Check, Filter, Camera,
-  Image as ImageIcon, Upload, Link as LinkIcon, Boxes, AlertCircle,
-  RefreshCw, ChevronRight, Info, CheckCircle2, ArrowRight
+  Plus, Search, Package, Edit, Trash2, X, Check, Camera,
+  Image as ImageIcon, Link as LinkIcon, Boxes, AlertCircle,
+  RefreshCw, CheckCircle2, ArrowRight
 } from 'lucide-react'
 import Link from 'next/link'
 import { SectionCard, StatusTag } from '@/components/ui/Cards'

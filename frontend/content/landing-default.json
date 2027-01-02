@@ -66,7 +66,7 @@
     }
   ],
   "aiInsight": {
-    "eyebrow": "ANALISIS USAHA",
+    "eyebrow": "Analisis usaha",
     "title": "Bukan sekadar angka.",
     "titleHighlight": "Pahami arah bisnis Anda.",
     "description": "Fluxa membaca pola transaksi harian Anda, lalu merangkumnya menjadi informasi ringkas yang siap dijadikan panduan langkah berikutnya.",
@@ -113,13 +113,13 @@
   "contact": {
     "whatsappNumber": "628980148297",
     "whatsappMessage": "Halo tim Fluxa, saya ingin tahu lebih banyak tentang fitur kasir, laporan, dan cara mulai coba gratis selama 7 hari. Mohon informasinya ya, terima kasih.",
-    "eyebrow": "KONSULTASI",
+    "eyebrow": "Konsultasi",
     "heading": "Mari bicarakan kebutuhan bisnis Anda.",
     "description": "Tim Fluxa siap membantu menjawab pertanyaan seputar fitur, masa coba gratis, dan paket yang paling cocok untuk usaha Anda.",
     "buttonText": "Tanya via WhatsApp"
   },
   "trialBanner": {
-    "pill": "MULAI BERSAMA FLUXA",
+    "pill": "Mulai bersama Fluxa",
     "title": "Mulai bisnis Anda",
     "titleHighlight": "dengan cara yang fleksibel.",
     "description": "Daftar sekarang untuk mencoba seluruh fitur selama 7 hari gratis, atau langsung pilih paket langganan sesuai kebutuhan.",
@@ -127,7 +127,7 @@
     "footnote": "Langganan instan melalui Midtrans atau coba gratis selama 7 hari."
   },
   "pricing": {
-    "eyebrow": "PILIHAN PAKET",
+    "eyebrow": "Pilihan paket",
     "title": "Paket yang tumbuh",
     "titleHighlight": "bersama bisnis Anda.",
     "description": "Pilih paket sesuai kebutuhan usaha Anda dengan pembayaran instan via Midtrans, atau ajukan free trial 7 hari.",

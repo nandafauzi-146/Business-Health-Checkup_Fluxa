@@ -2,12 +2,12 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import {
-  Tag, Plus, Percent, DollarSign, Calendar, Check, X,
+  Tag, Plus, Percent, DollarSign, Check, X,
   AlertCircle, Edit2, Trash2, Copy, CheckCircle2, Search,
-  Sparkles, ShoppingCart, ToggleLeft, ToggleRight, ArrowRight
+  ShoppingCart
 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
-import { SectionCard, StatusTag, KpiCard, FormatRupiah } from '@/components/ui/Cards'
+import { SectionCard } from '@/components/ui/Cards'
 import { getUserFacingError } from '@/lib/user-facing-error'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
 import { secureSetItem } from '@/lib/secure-storage'

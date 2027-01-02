@@ -6,7 +6,6 @@
 
 .page {
   --auth-bg: #f3f7ff;
-  --auth-bg-wash: radial-gradient(ellipse 68% 58% at 14% 8%, rgba(37, 99, 235, 0.06) 0%, transparent 68%);
   --auth-surface: #ffffff;
   --auth-surface-subtle: #f5f8ff;
   --auth-surface-inset: #f8faff;
@@ -49,7 +48,7 @@
   align-items: center;
   justify-content: center;
   padding: 28px 20px;
-  background: var(--auth-bg-wash), var(--auth-bg);
+  background: var(--auth-bg);
   color: var(--auth-ink);
   font-family: var(--font-ui);
   font-size: 14px;
@@ -59,7 +58,6 @@
 
 :global(html[data-theme="dark"]) .page {
   --auth-bg: #070d1b;
-  --auth-bg-wash: radial-gradient(ellipse 68% 58% at 14% 8%, rgba(79, 131, 255, 0.1) 0%, transparent 68%);
   --auth-surface: #0d182e;
   --auth-surface-subtle: rgba(7, 13, 27, 0.45);
   --auth-surface-inset: #101b31;
@@ -592,7 +590,9 @@
   display: flex;
   justify-content: center;
   width: 100%;
+  max-width: 100%;
   min-height: 65px;
+  overflow: hidden;
 }
 
 .turnstileInner {
@@ -897,9 +897,9 @@
 }
 
 .choiceCard:hover {
-  border-color: #3478f6;
-  background: var(--auth-surface);
-  box-shadow: 0 14px 32px -16px rgba(37, 99, 235, 0.24);
+  border-color: #2563eb;
+  background: #eef4ff;
+  box-shadow: 0 16px 34px -14px rgba(37, 99, 235, 0.22);
 }
 
 :global(html[data-theme="dark"]) .choiceCard:hover {
@@ -934,28 +934,6 @@
   border-color: transparent;
   color: #ffffff;
   box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32);
-}
-
-.choiceCardFeatured {
-  border: 1.5px solid #3478f6;
-  background: var(--auth-surface);
-  box-shadow: 0 14px 32px -16px rgba(37, 99, 235, 0.22);
-}
-
-:global(html[data-theme="dark"]) .choiceCardFeatured {
-  border-color: rgba(79, 131, 255, 0.65);
-  background: #10203d;
-}
-
-.choiceCardFeatured::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
-  opacity: 1;
 }
 
 .choiceTop {
@@ -1090,6 +1068,10 @@
   align-items: stretch;
 }
 
+.plansGridFour {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .planCard {
   position: relative;
   display: flex;
@@ -1098,26 +1080,13 @@
   border-radius: 16px;
   border: 1px solid var(--auth-border);
   background: var(--auth-surface-inset);
+  box-shadow: none;
   overflow: hidden;
-  transition: border-color 180ms ease;
+  cursor: pointer;
+  transition: border-color 240ms ease, background-color 240ms ease, box-shadow 240ms ease;
 }
 
-.planCard:hover {
-  border-color: var(--auth-primary-border);
-}
-
-.planCardFeatured {
-  border: 1.5px solid #3478f6;
-  background: var(--auth-surface);
-  box-shadow: 0 14px 32px -16px rgba(37, 99, 235, 0.22);
-}
-
-:global(html[data-theme="dark"]) .planCardFeatured {
-  border-color: rgba(79, 131, 255, 0.65);
-  background: #10203d;
-}
-
-.planCardFeatured::before {
+.planCard::before {
   content: "";
   position: absolute;
   top: 0;
@@ -1125,6 +1094,77 @@
   right: 0;
   height: 2.5px;
   background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+
+.planCard:hover,
+.planCard:active,
+.planCard:focus-visible {
+  border-color: #2563eb;
+  background: #eef4ff;
+  box-shadow: 0 16px 34px -14px rgba(37, 99, 235, 0.22);
+  outline: none;
+}
+
+:global(html[data-theme="dark"]) .planCard:hover,
+:global(html[data-theme="dark"]) .planCard:active,
+:global(html[data-theme="dark"]) .planCard:focus-visible {
+  border-color: rgba(79, 131, 255, 0.72);
+  background: #10203d;
+  box-shadow: 0 16px 36px -14px rgba(37, 99, 235, 0.34);
+}
+
+.planCard:hover::before,
+.planCard:active::before,
+.planCard:focus-visible::before {
+  opacity: 1;
+}
+
+.planActionBtn {
+  transition: background-color 240ms ease, border-color 240ms ease, color 240ms ease, box-shadow 240ms ease;
+}
+
+.planCard:hover .planActionBtn,
+.planCard:active .planActionBtn,
+.planCard:focus-visible .planActionBtn {
+  background: var(--auth-primary);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.24);
+}
+
+.planCard:hover .planActionBtn:hover:not(:disabled) {
+  background: var(--auth-primary-hover);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32);
+}
+
+@media (hover: none) {
+  .planCard:focus-within {
+    border-color: #2563eb;
+    background: #eef4ff;
+    box-shadow: 0 16px 34px -14px rgba(37, 99, 235, 0.22);
+  }
+
+  :global(html[data-theme="dark"]) .planCard:focus-within {
+    border-color: rgba(79, 131, 255, 0.72);
+    background: #10203d;
+    box-shadow: 0 16px 36px -14px rgba(37, 99, 235, 0.34);
+  }
+
+  .planCard:focus-within::before {
+    opacity: 1;
+  }
+
+  .planCard:focus-within .planActionBtn {
+    background: var(--auth-primary);
+    border-color: transparent;
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.24);
+  }
 }
 
 .planTopRow {
@@ -1257,12 +1297,13 @@
    Responsive Breakpoints
    ============================================================ */
 @media (max-width: 960px) {
-  .plansGrid {
-    grid-template-columns: 1fr;
+  .plansGrid,
+  .plansGridFour {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .billingGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1291,6 +1332,20 @@
 }
 
 @media (max-width: 680px) {
+  .textInput {
+    font-size: 16px;
+  }
+
+  .formPanelRegister .textInput {
+    height: 44px;
+  }
+
+  .plansGrid,
+  .plansGridFour,
+  .billingGrid {
+    grid-template-columns: 1fr;
+  }
+
   .choiceGrid {
     grid-template-columns: 1fr;
   }
@@ -1306,7 +1361,7 @@
 
 @media (max-width: 520px) {
   .page {
-    padding: 16px 14px;
+    padding: 14px 12px;
   }
 
   .splitCard,
@@ -1314,9 +1369,13 @@
     border-radius: 16px;
   }
 
+  .standaloneCard {
+    padding: 20px 16px 26px;
+  }
+
   .formPanel,
   .formPanelRegister {
-    padding: 24px 20px;
+    padding: 22px 16px;
   }
 
   .formThemeCorner {
@@ -1351,6 +1410,8 @@
   .choiceCard::before,
   .choiceActionBtn,
   .planCard,
+  .planCard::before,
+  .planActionBtn,
   .themeToggle,
   .backBtn,
   .visualDot {

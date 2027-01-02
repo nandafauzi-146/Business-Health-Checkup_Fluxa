@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
-import { ShoppingCart, Package, TrendingUp, DollarSign, ArrowRight, Layers, CreditCard, Building2, Scale, Boxes, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { ShoppingCart, Package, TrendingUp, DollarSign, ArrowRight, Layers, Scale, Boxes, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { SectionCard, StatusTag } from '@/components/ui/Cards'
 import { PageHeader } from '@/components/layout/Topbar'
 import type { Database } from '@/lib/supabase/types'

@@ -4,15 +4,14 @@ import { useState } from 'react'
 import {
   Boxes, Plus, Search, AlertCircle, RefreshCw, Edit, Trash2,
   X, Check, History, ArrowDownRight, ArrowUpRight, ArrowRight,
-  TrendingDown, Package, Layers, UtensilsCrossed, Sparkles, ChefHat, ChevronDown
+  TrendingDown, Package, Layers, ChefHat, ChevronDown
 } from 'lucide-react'
-import Link from 'next/link'
 import { PageHeader } from '@/components/layout/Topbar'
 import { SectionCard, StatusTag } from '@/components/ui/Cards'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
 import { createClient } from '@/lib/supabase/client'
 import { getUserFacingError } from '@/lib/user-facing-error'
-import { convertUnit, calculateRecipeRatios, type SubIngredientRatioItem } from '@/lib/unit-conversion'
+import { convertUnit, calculateRecipeRatios } from '@/lib/unit-conversion'
 
 function formatRp(n: number) {
   return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(n))
@@ -255,7 +254,6 @@ export default function RawMaterialsClient({
   const handleSaveMaterial = async (e: React.FormEvent) => {
     e.preventDefault()
     const name = form.name.trim()
-    const stock = Number(form.stock) || 0
     const minStock = Number(form.min_stock) || 0
     const unit = form.unit.trim() || 'gram'
     const sku = form.sku.trim() || null

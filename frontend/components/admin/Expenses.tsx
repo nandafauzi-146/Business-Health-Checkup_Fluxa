@@ -36,7 +36,6 @@ export interface Expense {
 export default function ExpensesClient({
   initialExpenses,
   categories,
-  hideHeader,
 }: {
   initialExpenses: Expense[]
   categories: ExpenseCategory[]

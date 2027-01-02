@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { X, ShieldCheck, Check } from 'lucide-react'
 import TermsAndConditionsContent from './TermsAndConditionsContent'
 

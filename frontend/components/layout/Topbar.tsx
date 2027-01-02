@@ -3,7 +3,7 @@
 import {
   Bell, Search, Moon, Sun, RotateCcw, Package, Tag, Clock,
   Activity, TrendingUp, ShieldAlert, CheckCheck, X, ChevronRight,
-  Receipt, CreditCard, Sparkles, Check, HelpCircle
+  Receipt, CreditCard, HelpCircle
 } from 'lucide-react'
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react'
 import Link from 'next/link'
@@ -52,7 +52,7 @@ interface TopbarProps {
   accessLocked?: boolean
 }
 
-function getDefaultNotifications(_role: 'kasir' | 'admin' | 'owner' | 'super_admin'): NotificationItem[] {
+function getDefaultNotifications(): NotificationItem[] {
   return []
 }
 
@@ -78,7 +78,7 @@ function describePromotion(promotion: ActivePromotion) {
   return `${promotion.name} (${promotion.code}): ${discount}${minimum}`
 }
 
-export default function Topbar({ title, subtitle, actions, role, accessLocked = false }: TopbarProps) {
+export default function Topbar({ title, actions, role, accessLocked = false }: TopbarProps) {
   const { pathname, setOptimisticPath } = useResolvedRoute()
   const router = useRouter()
   const [notifOpen, setNotifOpen] = useState(false)
@@ -182,7 +182,7 @@ export default function Topbar({ title, subtitle, actions, role, accessLocked = 
 
   // Muat notifikasi sesuai role & akun pengguna yang aktif (terenkripsi AES-256-GCM)
   useEffect(() => {
-    const defaults = getDefaultNotifications(effectiveRole)
+    const defaults = getDefaultNotifications()
     if (!notifLogicalKey) {
       setNotifications(defaults)
       return

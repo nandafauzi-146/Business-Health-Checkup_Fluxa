@@ -7,7 +7,7 @@ import {
   Send,
   RotateCcw,
   Sparkles,
-  ShieldAlert,
+  ShieldCheck,
   MessageSquare,
   ArrowUpRight,
 } from 'lucide-react'
@@ -91,16 +91,27 @@ export default function CustomerServiceWidget() {
   const [isLoading, setIsLoading] = useState(false)
   const [hasUnread, setHasUnread] = useState(true)
 
+  const messagesListRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (isOpen) {
-      setHasUnread(false)
+    if (!isOpen) return
+    if (messages.length <= 1 && !isLoading) {
+      if (messagesListRef.current) {
+        messagesListRef.current.scrollTop = 0
+      }
+    } else {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-      setTimeout(() => inputRef.current?.focus(), 150)
     }
-  }, [isOpen, messages])
+  }, [isOpen, messages, isLoading])
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (typeof window !== 'undefined' && window.innerWidth <= 680) return
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 150)
+    return () => window.clearTimeout(timer)
+  }, [isOpen])
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || input).trim()
@@ -217,7 +228,10 @@ export default function CustomerServiceWidget() {
         <button
           type="button"
           className={styles.launcherButton}
-          onClick={() => setIsOpen(true)}
+          onClick={() => {
+            setHasUnread(false)
+            setIsOpen(true)
+          }}
           aria-label="Buka Chat Fluxa AI Assistant"
         >
           <div className={styles.launcherIconWrap}>
@@ -270,14 +284,14 @@ export default function CustomerServiceWidget() {
 
           {/* Banner Pemberitahuan Kebijakan / Keamanan (Policy Notice) */}
           <div className={styles.noticeBanner}>
-            <ShieldAlert size={14} style={{ color: '#2563eb', flexShrink: 0 }} />
+            <ShieldCheck size={14} style={{ color: '#2563eb', flexShrink: 0 }} />
             <span>
               <strong>Asisten Informasi Resmi:</strong> Menjawab seputar fitur & dokumentasi resmi.
             </span>
           </div>
 
           {/* Daftar Pesan */}
-          <div className={styles.messagesList}>
+          <div ref={messagesListRef} className={styles.messagesList}>
             {messages.map((msg) => {
               const isUser = msg.role === 'user'
               return (

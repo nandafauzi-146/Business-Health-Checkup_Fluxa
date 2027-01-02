@@ -1,5 +1,3 @@
-import React from 'react'
-
 export default function TermsAndConditionsContent() {
   return (
     <article className="terms-content" style={{ color: 'inherit', lineHeight: 1.7, fontSize: '14px' }}>

@@ -8,27 +8,31 @@ import {
   ArrowRight,
   BarChart3,
   Bot,
+  Building2,
   Check,
   ChevronDown,
   ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
+  Coffee,
   Database,
+  FileSpreadsheet,
   Headset,
   Package,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Sparkles,
   Sun,
   TrendingUp,
   Users,
+  UtensilsCrossed,
   Wallet,
   Moon,
   Tag,
   CreditCard,
   Activity,
   Layers,
-  X,
 } from 'lucide-react'
 import { useTheme } from '@/components/layout/ThemeProvider'
 import type { LandingCMSContent, PackageItem, PublicSubscriptionPlan } from '@/lib/cms'
@@ -81,6 +85,16 @@ function resolveIcon(name: string, fallback = Sparkles) {
   return ICON_MAP[name] || fallback
 }
 
+function formatEyebrow(value: string | undefined, fallback: string) {
+  const raw = (value || fallback).trim()
+  if (!raw) return fallback
+  if (raw === raw.toUpperCase()) {
+    const normalized = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase()
+    return normalized.replace(/\bfluxa\b/gi, 'Fluxa')
+  }
+  return raw
+}
+
 const defaultPackages = [
   {
     name: 'Starter',
@@ -112,6 +126,144 @@ const SPOTLIGHT_PHOTOS = {
     objectPosition: 'center 30%',
   },
 } as const
+
+type IndustryRowTone = 'blue' | 'emerald' | 'amber'
+
+const INDUSTRY_SOLUTIONS: Array<{
+  id: string
+  label: string
+  icon: typeof Coffee
+  audience: string
+  headline: string
+  description: string
+  highlights: string[]
+  previewTitle: string
+  previewBadge: string
+  previewLeadLabel: string
+  previewLeadValue: string
+  previewRows: Array<{ label: string; meta: string; value: string; tone: IndustryRowTone }>
+  previewFootnote: string
+}> = [
+    {
+      id: 'fnb',
+      label: 'Kedai Kopi & F&B',
+      icon: Coffee,
+      audience: 'Untuk kedai kopi, kafe, & rumah makan',
+      headline: 'Resep terpotong otomatis, antrean kasir tetap cepat.',
+      description: 'Setiap gelas atau menu yang terjual langsung mengurangi stok bahan baku sesuai resep dan satuan, tanpa perlu hitung ulang di akhir hari.',
+      highlights: [
+        'Potongan stok bahan baku & sub-bahan otomatis per transaksi',
+        'Tutup shift kasir rapi dengan rekonsiliasi kas masuk-keluar',
+        'Pantau menu terlaris dan margin laba kotor secara harian',
+      ],
+      previewTitle: 'Potongan Bahan Baku Otomatis',
+      previewBadge: 'Transaksi #1042',
+      previewLeadLabel: 'Kopi Susu Gula Aren · 2 gelas',
+      previewLeadValue: 'Rp 48.000',
+      previewRows: [
+        { label: 'Biji Kopi Espresso', meta: 'Resep 18 gr × 2', value: '-36 gr', tone: 'blue' },
+        { label: 'Susu Fresh Milk', meta: 'Resep 120 ml × 2', value: '-240 ml', tone: 'blue' },
+        { label: 'Gula Aren Cair', meta: 'Resep 20 ml × 2', value: '-40 ml', tone: 'emerald' },
+      ],
+      previewFootnote: 'Stok bahan baku langsung diperbarui secara real-time',
+    },
+    {
+      id: 'retail',
+      label: 'Toko Retail & Butik',
+      icon: ShoppingBag,
+      audience: 'Untuk toko pakaian, aksesoris, & minimarket',
+      headline: 'Pantau stok menipis dan tagihan supplier dalam satu layar.',
+      description: 'Kelola ratusan SKU produk, atur promo atau diskon musiman, serta catat hutang supplier dan kasbon karyawan secara terstruktur.',
+      highlights: [
+        'Pengingat otomatis saat persediaan produk mendekati batas minimum',
+        'Pencatatan hutang supplier, piutang, dan cicilan yang rapi',
+        'Dukungan diskon, promo aktif, dan persetujuan refund oleh Admin',
+      ],
+      previewTitle: 'Ringkasan Stok & Supplier',
+      previewBadge: 'Update langsung',
+      previewLeadLabel: 'Status persediaan harian',
+      previewLeadValue: '142 SKU aktif',
+      previewRows: [
+        { label: 'Kemeja Linen Navy (L)', meta: 'Sisa 4 pcs · Batas min 6', value: 'Perlu restok', tone: 'amber' },
+        { label: 'Tote Bag Kanvas Polos', meta: 'Sisa 28 pcs · Penjualan stabil', value: 'Stok aman', tone: 'emerald' },
+        { label: 'Tagihan Supplier Tekstil', meta: 'Jatuh tempo 3 hari lagi', value: 'Rp 2.400.000', tone: 'blue' },
+      ],
+      previewFootnote: 'Notifikasi stok & tempo pembayaran tercatat otomatis',
+    },
+    {
+      id: 'bakery',
+      label: 'Bakery & Kuliner',
+      icon: UtensilsCrossed,
+      audience: 'Untuk toko roti, katering, & usaha kuliner harian',
+      headline: 'Kelola shift pagi–sore dan biaya operasional tanpa selisih.',
+      description: 'Atur paket promo jam ramai, catat belanja harian bahan segar, dan pastikan laporan kas tutup shift selalu cocok dengan uang fisik.',
+      highlights: [
+        'Rekonsiliasi kas tutup shift untuk mencegah selisih laci kasir',
+        'Pencatatan biaya operasional & belanja bahan harian terpisah kategori',
+        'Ekspor laporan penjualan siap pakai ke Excel (.xlsx), CSV, & PDF',
+      ],
+      previewTitle: 'Kontrol Shift & Promo Harian',
+      previewBadge: 'Shift Pagi · Aktif',
+      previewLeadLabel: 'Kasir Rina · 07.00 – 15.00',
+      previewLeadValue: '64 transaksi',
+      previewRows: [
+        { label: 'Promo Paket Roti Pagi (-15%)', meta: 'Dipakai 19 pelanggan hari ini', value: 'Aktif', tone: 'emerald' },
+        { label: 'Belanja Bahan Segar Harian', meta: 'Kategori biaya operasional', value: 'Rp 385.000', tone: 'blue' },
+        { label: 'Rekonsiliasi Kas Tutup Shift', meta: 'Uang fisik sesuai catatan sistem', value: 'Selisih Rp 0', tone: 'emerald' },
+      ],
+      previewFootnote: 'Riwayat shift tersimpan otomatis untuk dicek Owner',
+    },
+    {
+      id: 'multi',
+      label: 'Usaha Multi-Cabang',
+      icon: Building2,
+      audience: 'Untuk pemilik bisnis dengan tim operasional terpisah',
+      headline: 'Bagi hak akses tim, pantau kesehatan usaha dari mana saja.',
+      description: 'Pisahkan wewenang Owner, Admin, dan Kasir dengan audit log per aktivitas, lalu evaluasi profitabilitas bisnis lewat rapor AI.',
+      highlights: [
+        'Pemisahan portal khusus Owner, Admin operasional, dan Kasir POS',
+        'Audit log tercatat otomatis untuk transaksi, stok, dan persetujuan refund',
+        'Rapor kesehatan bisnis 6 dimensi & asisten keuangan FluxAI',
+      ],
+      previewTitle: 'Pembagian Peran & Kontrol Tim',
+      previewBadge: '3 Peran Aktif',
+      previewLeadLabel: 'Isolasi data & hak akses terstruktur',
+      previewLeadValue: 'Audit aktif',
+      previewRows: [
+        { label: 'Owner', meta: 'Laporan keuangan, arus kas, & rapor AI', value: 'Akses penuh', tone: 'blue' },
+        { label: 'Admin', meta: 'Produk, stok, biaya, & persetujuan refund', value: 'Operasional', tone: 'blue' },
+        { label: 'Kasir', meta: 'Transaksi POS, shift, & riwayat pribadi', value: 'Kasir POS', tone: 'emerald' },
+      ],
+      previewFootnote: 'Setiap perubahan penting terekam dalam log aktivitas',
+    },
+  ]
+
+const TRUST_CAPABILITIES = [
+  {
+    icon: CreditCard,
+    tone: 'blue' as const,
+    title: 'Pembayaran Midtrans',
+    detail: 'QRIS & Virtual Account terverifikasi otomatis',
+  },
+  {
+    icon: FileSpreadsheet,
+    tone: 'blue' as const,
+    title: 'Ekspor Laporan Siap Pakai',
+    detail: 'Unduh laporan ke Excel (.xlsx), CSV, & PDF',
+  },
+  {
+    icon: Users,
+    tone: 'blue' as const,
+    title: 'Hak Akses Multi-Peran',
+    detail: 'Portal terpisah untuk Owner, Admin, & Kasir',
+  },
+  {
+    icon: ShieldCheck,
+    tone: 'emerald' as const,
+    title: 'Data Usaha Terisolasi',
+    detail: 'Enkripsi sesi & pemisahan data per bisnis',
+  },
+] as const
 
 const AI_CHART_POINTS = [
   { label: 'Jan', score: 40, leftPct: 2, topPct: 70, delta: 'Awal periode', tone: 'muted' as const, insight: 'Pencatatan kasir mulai terstruktur setiap hari.' },
@@ -357,6 +509,8 @@ function mapDbPlansToPackages(plans: PublicSubscriptionPlan[]): PackageItem[] {
   })
 }
 
+let hasPlayedOpening = false
+
 export default function LandingPage({
   content,
   plans = [],
@@ -366,13 +520,17 @@ export default function LandingPage({
 }) {
   const router = useRouter()
   const { isDark, setPreference } = useTheme()
-  const [introActive, setIntroActive] = useState(true)
+  const [openingArmed] = useState(() => !hasPlayedOpening)
+  const [showOpening, setShowOpening] = useState(() => !hasPlayedOpening)
   const [isLeaving, setIsLeaving] = useState(false)
   const [isScrolled, setIsScrolled] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showTermsModal, setShowTermsModal] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
   const scrollSentinelRef = useRef<HTMLDivElement>(null)
+  const packageTabsRef = useRef<HTMLDivElement>(null)
+  const packageGridRef = useRef<HTMLDivElement>(null)
+  const packageScrollLockRef = useRef<number | null>(null)
   const navTimeoutRef = useRef<number | null>(null)
 
   const cms = content || (defaultContent as unknown as LandingCMSContent)
@@ -380,11 +538,85 @@ export default function LandingPage({
   const displayPackages: PackageItem[] = hasLivePlans
     ? mapDbPlansToPackages(plans)
     : ((Array.isArray(cms.pricing?.packages) ? cms.pricing.packages : defaultPackages) as PackageItem[])
+  const hasFourOrMorePlans = displayPackages.length >= 4
 
   const [selectedPlan, setSelectedPlan] = useState<string>(() => {
     const featured = displayPackages.find(p => p.featured)
     return featured ? featured.name : (displayPackages[0]?.name || 'Growth')
   })
+
+  const centerActivePackageTab = (idx: number) => {
+    const tabsEl = packageTabsRef.current
+    if (!tabsEl || tabsEl.scrollWidth <= tabsEl.clientWidth + 4) return
+    const tabBtn = tabsEl.children[idx] as HTMLElement | undefined
+    if (!tabBtn) return
+    tabsEl.scrollTo({
+      left: Math.max(0, tabBtn.offsetLeft - (tabsEl.clientWidth - tabBtn.clientWidth) / 2),
+      behavior: 'smooth',
+    })
+  }
+
+  const scrollToPackage = (idx: number, planName: string) => {
+    setSelectedPlan(planName)
+    centerActivePackageTab(idx)
+    const container = packageGridRef.current
+    if (!container || container.scrollWidth <= container.clientWidth + 8) return
+    const card = container.children[idx] as HTMLElement | undefined
+    if (!card) return
+    if (packageScrollLockRef.current !== null) {
+      window.clearTimeout(packageScrollLockRef.current)
+    }
+    packageScrollLockRef.current = window.setTimeout(() => {
+      packageScrollLockRef.current = null
+    }, 450)
+    container.scrollTo({
+      left: Math.max(0, card.offsetLeft - 16),
+      behavior: 'smooth',
+    })
+  }
+
+  const handlePackageScroll = () => {
+    if (packageScrollLockRef.current !== null) return
+    const container = packageGridRef.current
+    if (!container || container.scrollWidth <= container.clientWidth + 8) return
+    const targetLeft = container.scrollLeft + 16
+    let closestIdx = 0
+    let minDist = Infinity
+    for (let i = 0; i < container.children.length; i++) {
+      const card = container.children[i] as HTMLElement
+      const dist = Math.abs(card.offsetLeft - targetLeft)
+      if (dist < minDist) {
+        minDist = dist
+        closestIdx = i
+      }
+    }
+    const plan = displayPackages[closestIdx]
+    if (plan && plan.name !== selectedPlan) {
+      setSelectedPlan(plan.name)
+      centerActivePackageTab(closestIdx)
+    }
+  }
+
+  useEffect(() => {
+    const container = packageGridRef.current
+    if (container && container.scrollWidth > container.clientWidth + 8) {
+      const initialIdx = displayPackages.findIndex((p) => p.name === selectedPlan)
+      if (initialIdx > 0) {
+        const card = container.children[initialIdx] as HTMLElement | undefined
+        if (card) {
+          container.scrollLeft = Math.max(0, card.offsetLeft - 16)
+        }
+      }
+    }
+    return () => {
+      if (packageScrollLockRef.current !== null) {
+        window.clearTimeout(packageScrollLockRef.current)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const [activeIndustry, setActiveIndustry] = useState<string>('fnb')
+  const currentIndustry = INDUSTRY_SOLUTIONS.find((item) => item.id === activeIndustry) ?? INDUSTRY_SOLUTIONS[0]
 
   const rawWhatsappDigits = (cms.contact?.whatsappNumber || '').replace(/\D/g, '')
   const whatsappDigits = rawWhatsappDigits || '628980148297'
@@ -413,10 +645,12 @@ export default function LandingPage({
   })
 
   useEffect(() => {
+    hasPlayedOpening = true
+    if (!showOpening) return
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timeout = window.setTimeout(() => setIntroActive(false), reduceMotion ? 0 : 1680)
+    const timeout = window.setTimeout(() => setShowOpening(false), reduceMotion ? 0 : 960)
     return () => window.clearTimeout(timeout)
-  }, [])
+  }, [showOpening])
 
   useEffect(() => {
     const sentinel = scrollSentinelRef.current
@@ -452,6 +686,29 @@ export default function LandingPage({
       document.removeEventListener('scroll', updateScrollState, true)
     }
   }, [])
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const prevBodyOverflow = document.body.style.overflow
+    const prevHtmlOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false)
+    }
+    const desktopMq = window.matchMedia('(min-width: 768px)')
+    const onViewportChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    desktopMq.addEventListener('change', onViewportChange)
+    return () => {
+      document.body.style.overflow = prevBodyOverflow
+      document.documentElement.style.overflow = prevHtmlOverflow
+      window.removeEventListener('keydown', onKeyDown)
+      desktopMq.removeEventListener('change', onViewportChange)
+    }
+  }, [mobileMenuOpen])
 
   useEffect(() => {
     const root = mainRef.current
@@ -568,27 +825,36 @@ export default function LandingPage({
   return (
     <main
       ref={mainRef}
-      className={`${styles.page}${isLeaving ? ` ${styles.isLeaving}` : ''}`}
+      className={`${styles.page}${openingArmed ? ` ${styles.pageWithOpening}` : ''}${isLeaving ? ` ${styles.isLeaving}` : ''}`}
       onClick={handlePageClick}
     >
       <div ref={scrollSentinelRef} className={styles.scrollSentinel} aria-hidden="true" />
-      {introActive && (
-        <div className={styles.introOverlay} aria-hidden="true">
-          <div className={styles.introHorizonGlow} />
-          <div className={styles.introContent}>
-            <Image className={styles.introLogo} src="/Fluxa-Logo.webp" alt="" width={132} height={132} priority />
-            <span className={styles.introWordmark}>fluxa<span>.</span></span>
-            <span className={styles.introCaption}>Membuka ruang untuk bisnis bertumbuh</span>
-            <span className={styles.introFluxLine} />
+      {showOpening && (
+        <div className={styles.openingReveal} aria-hidden="true">
+          <div className={styles.openingBrand}>
+            <span className={styles.openingMask}>
+              <span className={styles.openingMark}>
+                <Image
+                  className={styles.openingLogo}
+                  src="/Fluxa-Logo.webp"
+                  alt=""
+                  width={42}
+                  height={42}
+                  priority
+                />
+                <span className={styles.openingWordmark}>
+                  fluxa<span className={styles.openingDot}>.</span>
+                </span>
+              </span>
+            </span>
           </div>
-          <div className={styles.introHorizonEdge} />
         </div>
       )}
 
       {/* 1. Navbar */}
       <header
-        className={`${styles.header}${isScrolled ? ` ${styles.headerScrolled}` : ''}`}
-        data-scrolled={isScrolled ? 'true' : 'false'}
+        className={`${styles.header}${isScrolled || mobileMenuOpen ? ` ${styles.headerScrolled}` : ''}`}
+        data-scrolled={isScrolled || mobileMenuOpen ? 'true' : 'false'}
       >
         <div className={styles.navWrap}>
           <Link className={styles.brand} href="/" aria-label="Fluxa, beranda">
@@ -599,8 +865,8 @@ export default function LandingPage({
           <nav className={styles.desktopNav} aria-label="Navigasi utama">
             <a href="#fitur">Fitur</a>
             <a href="#cara-kerja">Cara kerja</a>
-            <a href="#kontak">Kontak</a>
             <a href="#paket">Paket</a>
+            <a href="#kontak">Kontak</a>
           </nav>
 
           <div className={styles.navActions}>
@@ -616,7 +882,7 @@ export default function LandingPage({
             <span className={styles.navActionDivider} aria-hidden="true" />
             <Link className={styles.loginLink} href="/login">Masuk</Link>
             <Link className={styles.navCta} href="/register">
-              <span>Registrasi</span>
+              <span>Daftar</span>
               <ArrowRight size={15} />
             </Link>
           </div>
@@ -631,50 +897,53 @@ export default function LandingPage({
             >
               {isDark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
+            <Link
+              className={styles.mobileHeaderCta}
+              href="/register"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              Daftar
+            </Link>
+            <button
+              className={`${styles.hamburgerBtn}${mobileMenuOpen ? ` ${styles.hamburgerBtnOpen}` : ''}`}
+              type="button"
+              onClick={() => setMobileMenuOpen(prev => !prev)}
+              aria-label={mobileMenuOpen ? 'Tutup navigasi' : 'Buka navigasi'}
+              aria-expanded={mobileMenuOpen}
+            >
+              <span />
+              <span />
+              <span />
+            </button>
           </div>
-
-          <button
-            className={styles.hamburgerBtn}
-            type="button"
-            onClick={() => setMobileMenuOpen(prev => !prev)}
-            aria-label={mobileMenuOpen ? 'Tutup navigasi' : 'Buka navigasi'}
-            aria-expanded={mobileMenuOpen}
-          >
-            <span />
-            <span />
-            <span />
-          </button>
         </div>
 
         {mobileMenuOpen && (
           <div className={styles.mobileBackdrop} onClick={() => setMobileMenuOpen(false)}>
             <div className={styles.mobileMenuPanel} onClick={e => e.stopPropagation()}>
-              <div className={styles.mobileMenuTop}>
-                <button
-                  className={styles.mobileCloseBtn}
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Tutup navigasi"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
               <nav className={styles.mobileNavList} aria-label="Navigasi seluler">
                 <a href="#fitur" onClick={() => setMobileMenuOpen(false)}>
                   <span>Fitur</span>
+                  <ChevronRight size={15} />
+                </a>
+                <a href="#solusi" onClick={() => setMobileMenuOpen(false)}>
+                  <span>Solusi usaha</span>
                   <ChevronRight size={15} />
                 </a>
                 <a href="#cara-kerja" onClick={() => setMobileMenuOpen(false)}>
                   <span>Cara kerja</span>
                   <ChevronRight size={15} />
                 </a>
-                <a href="#kontak" onClick={() => setMobileMenuOpen(false)}>
-                  <span>Kontak</span>
-                  <ChevronRight size={15} />
-                </a>
                 <a href="#paket" onClick={() => setMobileMenuOpen(false)}>
                   <span>Paket</span>
+                  <ChevronRight size={15} />
+                </a>
+                <a href="#faq" onClick={() => setMobileMenuOpen(false)}>
+                  <span>FAQ</span>
+                  <ChevronRight size={15} />
+                </a>
+                <a href="#kontak" onClick={() => setMobileMenuOpen(false)}>
+                  <span>Kontak</span>
                   <ChevronRight size={15} />
                 </a>
               </nav>
@@ -686,7 +955,7 @@ export default function LandingPage({
                   Masuk
                 </Link>
                 <Link className={styles.mobileRegisterBtn} href="/register" onClick={() => setMobileMenuOpen(false)}>
-                  <span>Registrasi</span>
+                  <span>Daftar</span>
                   <ArrowRight size={15} />
                 </Link>
               </div>
@@ -758,6 +1027,31 @@ export default function LandingPage({
         <DashboardPreview />
       </section>
 
+      {/* 3b. Trust Strip (Real Technical Capabilities) */}
+      <section className={styles.trustStripSection} aria-label="Keunggulan platform Fluxa">
+        <div className={styles.sectionWrap}>
+          <ul className={styles.trustStripGrid} data-reveal="">
+            {TRUST_CAPABILITIES.map((item, idx) => {
+              const CapIcon = item.icon
+              return (
+                <li className={styles.trustStripItem} key={idx}>
+                  <span
+                    className={`${styles.trustStripIcon} ${item.tone === 'emerald' ? styles.trustStripIconEmerald : ''}`}
+                    aria-hidden="true"
+                  >
+                    <CapIcon size={18} strokeWidth={2} />
+                  </span>
+                  <div className={styles.trustStripCopy}>
+                    <strong>{item.title}</strong>
+                    <span>{item.detail}</span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      </section>
+
       {/* 4. Enam Fitur Utama (Asymmetric Bento Grid) */}
       <section className={styles.featureSection} id="fitur">
         <div className={styles.sectionWrap} data-reveal="">
@@ -822,13 +1116,112 @@ export default function LandingPage({
         </div>
       </section>
 
+      {/* 4b. Solusi per Jenis Usaha */}
+      <section className={styles.industrySection} id="solusi">
+        <div className={styles.sectionWrap} data-reveal="">
+          <div className={styles.sectionHeading}>
+            <span className={styles.eyebrow}>Solusi per jenis usaha</span>
+            <h2>
+              Cocok untuk berbagai
+              <br />
+              <span>jenis usaha UMKM.</span>
+            </h2>
+            <p>Pilih kategori usaha Anda untuk melihat bagaimana Fluxa membantu operasional harian tetap rapi dan terukur.</p>
+          </div>
+
+          <div className={styles.industryTabs} role="tablist" aria-label="Pilih jenis usaha">
+            {INDUSTRY_SOLUTIONS.map((item) => {
+              const TabIcon = item.icon
+              const isActive = item.id === currentIndustry.id
+              return (
+                <button
+                  key={item.id}
+                  id={`industry-tab-${item.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`industry-panel-${item.id}`}
+                  className={`${styles.industryTab} ${isActive ? styles.industryTabActive : ''}`}
+                  onClick={() => setActiveIndustry(item.id)}
+                >
+                  <TabIcon size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div
+            key={currentIndustry.id}
+            id={`industry-panel-${currentIndustry.id}`}
+            role="tabpanel"
+            aria-labelledby={`industry-tab-${currentIndustry.id}`}
+            className={styles.industryPanel}
+          >
+            <div className={styles.industryCopy}>
+              <span className={styles.industryAudience}>{currentIndustry.audience}</span>
+              <h3>{currentIndustry.headline}</h3>
+              <p>{currentIndustry.description}</p>
+              <ul className={styles.industryList}>
+                {currentIndustry.highlights.map((point, idx) => (
+                  <li key={idx}>
+                    <Check size={15} strokeWidth={2.4} aria-hidden="true" />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/register" className={styles.textLink}>
+                Mulai coba gratis 7 hari <ArrowRight size={15} />
+              </Link>
+            </div>
+
+            <div className={styles.industryPreviewCard}>
+              <div className={styles.industryPreviewHead}>
+                <span className={styles.industryPreviewTitle}>{currentIndustry.previewTitle}</span>
+                <span className={styles.industryPreviewBadge}>{currentIndustry.previewBadge}</span>
+              </div>
+
+              <div className={styles.industryPreviewLead}>
+                <span className={styles.industryLeadLabel}>{currentIndustry.previewLeadLabel}</span>
+                <strong className={styles.industryLeadValue}>{currentIndustry.previewLeadValue}</strong>
+              </div>
+
+              <div className={styles.industryPreviewRows}>
+                {currentIndustry.previewRows.map((row, idx) => {
+                  const toneClass =
+                    row.tone === 'emerald'
+                      ? styles.industryToneEmerald
+                      : row.tone === 'amber'
+                        ? styles.industryToneAmber
+                        : styles.industryToneBlue
+                  return (
+                    <div className={styles.industryPreviewRow} key={idx}>
+                      <div className={styles.industryRowText}>
+                        <strong>{row.label}</strong>
+                        <span>{row.meta}</span>
+                      </div>
+                      <span className={`${styles.industryRowPill} ${toneClass}`}>{row.value}</span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className={styles.industryPreviewFoot}>
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>{currentIndustry.previewFootnote}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 5. FluxAI */}
       <section className={styles.aiSection}>
         <div className={styles.aiBackdropGlow} aria-hidden="true" />
         <div className={`${styles.sectionWrap} ${styles.aiLayout}`} data-reveal="">
           <div className={styles.aiCopy}>
             <span className={styles.eyebrow}>
-              {cms.aiInsight?.eyebrow || 'Analisis usaha'}
+              {formatEyebrow(cms.aiInsight?.eyebrow, 'Analisis usaha')}
             </span>
             <h2>
               {cms.aiInsight?.title || 'Bukan sekadar angka.'}
@@ -901,14 +1294,159 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 7. Kontak dan WhatsApp CTA */}
+      {/* 7. Pricing */}
+      <section className={styles.pricingSection} id="paket">
+        <div className={styles.sectionWrap} data-reveal="">
+          <div className={styles.sectionHeading}>
+            <span className={styles.eyebrow}>{formatEyebrow(cms.pricing?.eyebrow, 'Pilihan paket')}</span>
+            <h2>
+              {cms.pricing?.title || 'Paket yang tumbuh'}
+              <br />
+              <span>{cms.pricing?.titleHighlight || 'bersama bisnis Anda.'}</span>
+            </h2>
+            <p>
+              {cms.pricing?.description || 'Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.'}
+            </p>
+          </div>
+          {displayPackages.length > 1 && (
+            <div
+              ref={packageTabsRef}
+              className={`${styles.packageMobileTabs}${hasFourOrMorePlans ? ` ${styles.packageMobileTabsMany}` : ''}`}
+              role="tablist"
+              aria-label="Pilih paket langganan"
+            >
+              {displayPackages.map((plan, idx) => {
+                const isActive = selectedPlan === plan.name
+                return (
+                  <button
+                    key={plan.id || plan.name || idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`${styles.packageMobileTab} ${isActive ? styles.packageMobileTabActive : ''}`}
+                    onClick={() => scrollToPackage(idx, plan.name)}
+                  >
+                    <span>{plan.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <div
+            className={`${styles.packageGrid}${hasFourOrMorePlans ? ` ${styles.packageGridFour}` : ''}`}
+            ref={packageGridRef}
+            onScroll={handlePackageScroll}
+          >
+            {displayPackages.map((plan, idx) => {
+              const isSelected = selectedPlan === plan.name
+              return (
+                <article
+                  className={`${styles.packageCard} ${isSelected ? styles.packageCardSelected : ''}`}
+                  key={plan.id || plan.name || idx}
+                  tabIndex={0}
+                  onClick={() => scrollToPackage(idx, plan.name)}
+                >
+                  <div className={styles.packageCardTop}>
+                    <div className={styles.packageTitleRow}>
+                      <h3 className={styles.packageName}>{plan.name}</h3>
+                      {plan.featured && (
+                        <span className={styles.popularBadge}>{plan.badge || 'Paling Populer'}</span>
+                      )}
+                    </div>
+                    <p className={styles.packageDescription}>{plan.description}</p>
+                  </div>
+
+                  <div className={styles.packagePriceWrap}>
+                    <div className={styles.packagePrice}>{plan.priceLabel || 'Hubungi kami'}</div>
+                    <small className={styles.packagePriceSub}>{plan.priceSublabel || 'Hubungi tim kami untuk detail harga'}</small>
+                  </div>
+
+                  {plan.id ? (
+                    <Link
+                      className={styles.packageButton}
+                      href={`/register?planId=${encodeURIComponent(plan.id)}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedPlan(plan.name)
+                      }}
+                    >
+                      Pilih Paket <ArrowRight size={15} />
+                    </Link>
+                  ) : (
+                    <a
+                      className={styles.packageButton}
+                      href={getPlanWhatsappUrl(plan.name)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        setSelectedPlan(plan.name)
+                      }}
+                    >
+                      {cms.pricing?.buttonText || 'Tanyakan paket'} <ArrowRight size={15} />
+                    </a>
+                  )}
+
+                  <div className={styles.packageDivider} />
+
+                  <div className={styles.packageFeaturesWrap}>
+                    <span className={styles.packageIncludes}>Yang termasuk:</span>
+                    <ul className={styles.packageFeaturesList}>
+                      {(plan.features || []).map((feature, fIdx) => (
+                        <li key={fIdx}>
+                          <Check size={15} />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+          <p className={styles.pricingFootnote}>
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>Tanpa biaya tersembunyi · Coba gratis 7 hari · Pembayaran otomatis &amp; aman via Midtrans</span>
+          </p>
+        </div>
+      </section>
+
+      {/* 8. FAQ */}
+      <section className={styles.faqSection} id="faq">
+        <div className={`${styles.sectionWrap} ${styles.faqLayout}`} data-reveal="">
+          <div className={styles.faqIntro}>
+            <span className={styles.eyebrow}>FAQ</span>
+            <h2>
+              Pertanyaan yang
+              <br />
+              <span>sering ditanyakan.</span>
+            </h2>
+            <p>Belum menemukan jawaban? Hubungi tim Fluxa untuk informasi lebih lanjut.</p>
+            <a className={styles.textLink} href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+              Hubungi kami via WhatsApp <ArrowRight size={16} />
+            </a>
+          </div>
+          <div className={styles.faqList}>
+            {faqsList.map((faq, idx) => (
+              <details className={styles.faqItem} key={idx}>
+                <summary>
+                  <span>{faq.question}</span>
+                  <ChevronDown size={17} className={styles.faqChevron} />
+                </summary>
+                <p>{faq.answer}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 9. Kontak dan WhatsApp CTA */}
       <section className={styles.contactSection} id="kontak">
         <div className={styles.contactCard} data-reveal="">
           <div className={styles.contactIconBox} aria-hidden="true">
             <WhatsAppIcon size={24} />
           </div>
           <div className={styles.contactTextContent}>
-            <span className={styles.contactEyebrow}>{cms.contact?.eyebrow || 'KONSULTASI'}</span>
+            <span className={styles.contactEyebrow}>{formatEyebrow(cms.contact?.eyebrow, 'Konsultasi')}</span>
             <h2 className={styles.contactHeading}>
               {cms.contact?.heading ? (
                 cms.contact.heading.includes('bisnis Anda') ? (
@@ -941,12 +1479,12 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 8. CTA Registrasi */}
+      {/* 10. CTA Registrasi */}
       <section className={styles.trialSection} id="trial">
         <div className={styles.trialFrame} data-reveal="">
           <div className={styles.trialContent}>
             <span className={styles.trialPill}>
-              {cms.trialBanner?.pill || 'Mulai bersama Fluxa'}
+              {formatEyebrow(cms.trialBanner?.pill, 'Mulai bersama Fluxa')}
             </span>
             <h2>
               {cms.trialBanner?.title || 'Mulai bisnis Anda'}
@@ -986,147 +1524,69 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* 9. Pricing */}
-      <section className={styles.pricingSection} id="paket">
-        <div className={styles.sectionWrap} data-reveal="">
-          <div className={styles.sectionHeading}>
-            <span className={styles.eyebrow}>{cms.pricing?.eyebrow || 'Pilihan paket'}</span>
-            <h2>
-              {cms.pricing?.title || 'Paket yang tumbuh'}
-              <br />
-              <span>{cms.pricing?.titleHighlight || 'bersama bisnis Anda.'}</span>
-            </h2>
-            <p>
-              {cms.pricing?.description || 'Mulai dengan coba gratis 7 hari, lalu pilih paket yang paling sesuai dengan tahap perkembangan usaha Anda.'}
-            </p>
-          </div>
-          <div className={styles.packageGrid}>
-            {displayPackages.map((plan, idx) => {
-              const isSelected = selectedPlan === plan.name
-              return (
-                <article
-                  className={`${styles.packageCard} ${isSelected ? styles.packageFeatured : ''}`}
-                  key={plan.id || plan.name || idx}
-                  onClick={() => setSelectedPlan(plan.name)}
-                >
-                  <div className={styles.packageCardTop}>
-                    <div className={styles.packageTitleRow}>
-                      <h3 className={styles.packageName}>{plan.name}</h3>
-                      {isSelected && (
-                        <span className={styles.popularBadge}>{plan.badge || 'Pilihan bisnis'}</span>
-                      )}
-                    </div>
-                    <p className={styles.packageDescription}>{plan.description}</p>
-                  </div>
-
-                  <div className={styles.packagePriceWrap}>
-                    <div className={styles.packagePrice}>{plan.priceLabel || 'Hubungi kami'}</div>
-                    <small className={styles.packagePriceSub}>{plan.priceSublabel || 'Hubungi tim kami untuk detail harga'}</small>
-                  </div>
-
-                  {plan.id ? (
-                    <Link
-                      className={isSelected ? styles.primaryButton : styles.packageButton}
-                      href={`/register?planId=${encodeURIComponent(plan.id)}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setSelectedPlan(plan.name)
-                      }}
-                    >
-                      Pilih Paket <ArrowRight size={15} />
-                    </Link>
-                  ) : (
-                    <a
-                      className={isSelected ? styles.primaryButton : styles.packageButton}
-                      href={getPlanWhatsappUrl(plan.name)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        setSelectedPlan(plan.name)
-                      }}
-                    >
-                      {cms.pricing?.buttonText || 'Tanyakan paket'} <ArrowRight size={15} />
-                    </a>
-                  )}
-
-                  <div className={styles.packageDivider} />
-
-                  <div className={styles.packageFeaturesWrap}>
-                    <span className={styles.packageIncludes}>Yang termasuk:</span>
-                    <ul className={styles.packageFeaturesList}>
-                      {(plan.features || []).map((feature, fIdx) => (
-                        <li key={fIdx}>
-                          <Check size={15} />
-                          <span>{feature}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 10. FAQ */}
-      <section className={styles.faqSection} id="faq">
-        <div className={`${styles.sectionWrap} ${styles.faqLayout}`} data-reveal="">
-          <div className={styles.faqIntro}>
-            <span className={styles.eyebrow}>FAQ</span>
-            <h2>
-              Pertanyaan yang
-              <br />
-              <span>sering ditanyakan.</span>
-            </h2>
-            <p>Belum menemukan jawaban? Hubungi tim Fluxa untuk informasi lebih lanjut.</p>
-            <a className={styles.textLink} href={whatsappUrl} target="_blank" rel="noopener noreferrer">
-              Hubungi kami via WhatsApp <ArrowRight size={16} />
-            </a>
-          </div>
-          <div className={styles.faqList}>
-            {faqsList.map((faq, idx) => (
-              <details className={styles.faqItem} key={idx}>
-                <summary>
-                  <span>{faq.question}</span>
-                  <ChevronDown size={17} className={styles.faqChevron} />
-                </summary>
-                <p>{faq.answer}</p>
-              </details>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* 11. Footer */}
       <footer className={styles.footer}>
         <div className={styles.footerInner}>
           <div className={styles.footerBrandCol}>
-            <Link className={styles.brand} href="/">
+            <Link className={styles.brand} href="/" aria-label="Fluxa, beranda">
               <Image src="/Fluxa-Logo.webp" alt="" width={32} height={32} />
               <span>fluxa<span className={styles.brandDot}>.</span></span>
             </Link>
             <p>{cms.footer?.tagline || 'Pencatatan rapi, usaha makin berkembang.'}</p>
+            <span className={styles.footerSubDesc}>
+              Sistem kasir (POS) dan analisis kesehatan bisnis untuk UMKM Indonesia.
+            </span>
           </div>
-          <div className={styles.footerLinks}>
-            <a href="#fitur">Fitur</a>
-            <a href="#cara-kerja">Cara kerja</a>
-            <a href="#paket">Paket</a>
-            <a href="#faq">FAQ</a>
-            <a href="#kontak">Kontak</a>
-            <button
-              type="button"
-              className={styles.footerLinkBtn}
-              onClick={() => setShowTermsModal(true)}
-            >
-              Syarat &amp; Ketentuan
-            </button>
-            <Link href="/login">Masuk</Link>
+
+          <div className={styles.footerCol}>
+            <h3 className={styles.footerColTitle}>Produk</h3>
+            <div className={styles.footerColList}>
+              <a href="#fitur">Fitur Utama</a>
+              <a href="#solusi">Solusi Usaha</a>
+              <a href="#cara-kerja">Cara Kerja</a>
+              <a href="#paket">Pilihan Paket</a>
+            </div>
+          </div>
+
+          <div className={styles.footerCol}>
+            <h3 className={styles.footerColTitle}>Bantuan</h3>
+            <div className={styles.footerColList}>
+              <a href="#faq">FAQ</a>
+              <a href="#kontak">Konsultasi</a>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.footerWaLink}
+              >
+                <WhatsAppIcon size={14} />
+                <span>WhatsApp Tim Fluxa</span>
+              </a>
+            </div>
+          </div>
+
+          <div className={styles.footerCol}>
+            <h3 className={styles.footerColTitle}>Akun &amp; Legal</h3>
+            <div className={styles.footerColList}>
+              <Link href="/login">Masuk</Link>
+              <Link href="/register">Daftar Gratis</Link>
+              <button
+                type="button"
+                className={styles.footerLinkBtn}
+                onClick={() => setShowTermsModal(true)}
+              >
+                Syarat &amp; Ketentuan
+              </button>
+            </div>
           </div>
         </div>
-        <span className={styles.copyright}>
-          © {new Date().getFullYear()} Fluxa. {cms.footer?.copyright || 'Semua hak dilindungi.'}
-        </span>
+
+        <div className={styles.footerBottom}>
+          <span className={styles.copyrightText}>
+            © {new Date().getFullYear()} Fluxa. {cms.footer?.copyright || 'Semua hak dilindungi.'}
+          </span>
+          <span className={styles.footerMetaNote}>POS &amp; Analisis Kesehatan Bisnis UMKM</span>
+        </div>
       </footer>
 
       <TermsModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />

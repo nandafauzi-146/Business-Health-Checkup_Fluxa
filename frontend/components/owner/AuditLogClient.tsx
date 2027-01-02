@@ -2,13 +2,12 @@
 
 import { useState, useMemo } from 'react'
 import {
-  ShieldAlert, Search, Filter, Calendar, User, Clock, CheckCircle,
-  AlertTriangle, ArrowUpRight, ArrowDownLeft, RefreshCw,
-  FileText, ShoppingCart, Layers, DollarSign, Scale, X, ChevronRight, Eye,
-  ArrowRight, Info
+  ShieldAlert, Search, Filter, User, Clock, CheckCircle,
+  RefreshCw,
+  FileText, X, Eye
 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/Topbar'
-import { SectionCard, FormatRupiah } from '@/components/ui/Cards'
+import { SectionCard } from '@/components/ui/Cards'
 import {
   auditActionLabel,
   auditChanges,
